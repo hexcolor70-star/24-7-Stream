@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>С 75-летием, дорогая аже!</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Inter:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ['"Cormorant Garamond"', 'Georgia', 'serif'],
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root {
+      --emerald-deep: #061813;
+      --emerald-card: #0c261f;
+      --emerald-border: rgba(235, 198, 122, 0.24);
+      --gold-light: #fae4ad;
+      --gold-main: #d4a64a;
+      --gold-deep: #9c7221;
+      --cream-text: #f7f1e3;
+      --cream-muted: #d6cbb4;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background-color: var(--emerald-deep);
+      color: var(--cream-text);
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* Тёплый изумрудно-золотой фоновый орнамент и свечение */
+    .luxury-bg {
+      background:
+        radial-gradient(circle at 15% 12%, rgba(212, 166, 74, 0.14), transparent 42%),
+        radial-gradient(circle at 85% 22%, rgba(20, 94, 72, 0.36), transparent 48%),
+        radial-gradient(circle at 50% 85%, rgba(212, 166, 74, 0.1), transparent 52%),
+        linear-gradient(165deg, #051410 0%, #071e18 48%, #04100d 100%);
+    }
+
+    .gold-gradient-text {
+      background: linear-gradient(120deg, #fff0c2 0%, #e5bc63 45%, #b8882c 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .gold-seal-btn {
+      background: linear-gradient(135deg, #f3d286 0%, #cfa043 52%, #9a6e1d 100%);
+      box-shadow:
+        0 12px 32px rgba(212, 166, 74, 0.32),
+        inset 0 1px 1px rgba(255, 250, 224, 0.85);
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+    }
+
+    .gold-seal-btn:hover {
+      transform: translateY(-2px) scale(1.02);
+      box-shadow:
+        0 18px 40px rgba(212, 166, 74, 0.46),
+        inset 0 1px 2px rgba(255, 250, 224, 0.95);
+    }
+
+    .gold-seal-btn:active {
+      transform: translateY(0) scale(0.99);
+    }
+
+    /* Появление секций при скролле */
+    .reveal-item {
+      opacity: 0;
+      transform: translateY(26px);
+      transition: opacity 0.8s cubic-bezier(0.22, 1, 0.36, 1), transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .reveal-item.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* 3D-карточки пожеланий */
+    .wish-card-wrap {
+      perspective: 1000px;
+    }
+
+    .wish-card {
+      background: linear-gradient(155deg, rgba(16, 48, 39, 0.86) 0%, rgba(8, 28, 22, 0.94) 100%);
+      border: 1px solid var(--emerald-border);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
+      transform-style: preserve-3d;
+      transition: transform 0.18s ease-out, border-color 0.25s ease, box-shadow 0.25s ease;
+      will-change: transform;
+    }
+
+    .wish-card:hover {
+      border-color: rgba(243, 210, 134, 0.58);
+      box-shadow: 0 22px 46px rgba(0, 0, 0, 0.45), 0 0 28px rgba(212, 166, 74, 0.14);
+    }
+
+    /* Пламя свечи */
+    @keyframes flameFlicker {
+      0%, 100% {
+        transform: translateX(-50%) scale(1, 1) rotate(-1.5deg);
+      }
+      50% {
+        transform: translateX(-50%) scale(1.08, 0.94) rotate(2deg);
+      }
+    }
+
+    .candle-flame {
+      animation: flameFlicker 1.2s ease-in-out infinite;
+      transform-origin: bottom center;
+      filter: drop-shadow(0 0 10px rgba(255, 196, 77, 0.95));
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% {
+        opacity: 0.72;
+        transform: scale(1);
+      }
+      50% {
+        opacity: 1;
+        transform: scale(1.06);
+      }
+    }
+
+    .halo-pulse {
+      animation: pulseGlow 4.5s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="luxury-bg min-h-screen relative">
+  <!-- Холст для праздничного салюта и золотого конфетти -->
+  <canvas
+    id="celebrationCanvas"
+    class="fixed inset-0 w-full h-full pointer-events-none z-40"
+    aria-hidden="true"
+  ></canvas>
+
+  <!-- Приветственный экран-конверт -->
+  <section
+    id="envelopeOverlay"
+    class="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 transition-all duration-700 ease-out"
+    style="background: radial-gradient(circle at 50% 35%, rgba(20, 88, 67, 0.96), rgba(4, 17, 13, 0.99)); backdrop-filter: blur(12px);"
+    aria-label="Приветственный конверт"
+  >
+    <div class="relative max-w-lg w-full rounded-3xl border border-[#e5bc63]/35 bg-[#0a221b]/95 p-6 sm:p-10 text-center shadow-[0_28px_80px_rgba(0,0,0,0.65)]">
+      <!-- Декоративная рамка внутри -->
+      <div class="pointer-events-none absolute inset-3 rounded-2xl border border-[#e5bc63]/15"></div>
+
+      <div class="relative z-10">
+        <div class="inline-flex items-center gap-2 rounded-full border border-[#e5bc63]/35 bg-[#e5bc63]/10 px-4 py-1.5 text-xs sm:text-sm font-medium tracking-wider uppercase text-[#f3d286] mb-5">
+          <span>✦</span>
+          <span>Юбилей • 75 лет</span>
+          <span>✦</span>
+        </div>
+
+        <h1 class="font-serif text-3xl sm:text-5xl font-bold leading-tight gold-gradient-text mb-3">
+          Подарок для дорогой аже
+        </h1>
+
+        <p class="text-base sm:text-lg text-[#d6cbb4] leading-relaxed mb-7">
+          Недавно мы отметили твой особенный юбилей — 75 лет тепла, мудрости и заботы. Открой этот конверт, чтобы увидеть тёплые слова от всей семьи.
+        </p>
+
+        <!-- Переливающаяся золотая печать / кнопка -->
+        <button
+          id="openEnvelopeBtn"
+          type="button"
+          class="gold-seal-btn w-full sm:w-auto inline-flex items-center justify-center gap-3 rounded-2xl px-8 py-4 text-base sm:text-lg font-semibold text-[#13221c] cursor-pointer"
+        >
+          <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#13221c]/15 font-serif text-lg font-bold">
+            75
+          </span>
+          <span>Открыть поздравление</span>
+        </button>
+
+        <p class="mt-4 text-xs sm:text-sm text-[#a89c84]">
+          При открытии зазвучит нежная мелодия и вспыхнет золотой салют
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Шапка сайта -->
+  <header class="sticky top-0 z-30 border-b border-[#e5bc63]/15 bg-[#061813]/80 backdrop-blur-md">
+    <div class="mx-auto max-w-5xl px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <a href="#top" class="flex items-center gap-2.5 text-[#f7f1e3] hover:text-[#f3d286] transition">
+        <span class="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#e5bc63]/40 bg-[#e5bc63]/10 font-serif text-lg font-bold text-[#f3d286]">
+          75
+        </span>
+        <span class="font-serif text-xl sm:text-2xl font-semibold tracking-wide">
+          Любимой аже
+        </span>
+      </a>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <button
+          id="fireworkHeaderBtn"
+          type="button"
+          class="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-[#e5bc63]/30 bg-[#0d2b22] hover:bg-[#143c30] px-3.5 py-2 text-xs sm:text-sm font-medium text-[#f3d286] transition cursor-pointer"
+        >
+          <span>✨</span>
+          <span>Салют</span>
+        </button>
+
+        <button
+          id="soundToggleBtn"
+          type="button"
+          aria-pressed="false"
+          class="inline-flex items-center gap-2 rounded-xl border border-[#e5bc63]/35 bg-[#0d2b22] hover:bg-[#143c30] px-3.5 py-2 text-xs sm:text-sm font-medium text-[#f7f1e3] transition cursor-pointer"
+        >
+          <span id="soundIcon" aria-hidden="true">🔇</span>
+          <span id="soundLabel">Мелодия: выкл</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Основной контент -->
+  <main id="top" class="relative z-10 mx-auto max-w-5xl px-4 sm:px-6 pt-10 sm:pt-16 pb-20 space-y-16 sm:space-y-24">
+    <!-- 2. Герой-блок с юбилеем 75 лет и живым счётчиком -->
+    <section class="reveal-item relative text-center">
+      <!-- Мягкое золотое свечение за заголовком -->
+      <div
+        class="halo-pulse pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 w-72 sm:w-96 h-44 rounded-full blur-3xl"
+        style="background: radial-gradient(circle, rgba(229, 188, 99, 0.24), transparent 70%);"
+        aria-hidden="true"
+      ></div>
+
+      <div class="relative z-10 max-w-3xl mx-auto">
+        <div class="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[#e5bc63]/30 bg-[#0c2820]/80 px-4 py-1.5 text-sm sm:text-base text-[#f3d286] mb-5">
+          <span>Совсем недавно — вчера — мы отметили твой прекрасный юбилей</span>
+        </div>
+
+        <h2 class="font-serif text-4xl sm:text-6xl md:text-7xl font-bold leading-[1.08] gold-gradient-text mb-5">
+          С 75-летием, наша дорогая аже!
+        </h2>
+
+        <p class="text-lg sm:text-xl md:text-2xl text-[#e6dcc6] leading-relaxed font-normal max-w-2xl mx-auto mb-10">
+          Семьдесят пять светлых лет доброты, душевной щедрости и семейного тепла. Каждый твой день — это опора и радость для всех нас.
+        </p>
+
+        <!-- Живой счётчик времени -->
+        <div
+          id="parallaxCounter"
+          class="rounded-3xl border border-[#e5bc63]/30 bg-[#0a221b]/85 p-5 sm:p-8 shadow-[0_20px_50px_rgba(0,0,0,0.4)] backdrop-blur-sm transition-transform duration-200"
+        >
+          <p class="text-xs sm:text-sm uppercase tracking-[0.18em] text-[#e5bc63] font-semibold mb-4">
+            Живой счётчик 75-летнего пути доброты и тепла
+          </p>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+            <div class="rounded-2xl border border-[#e5bc63]/20 bg-[#061712]/90 p-3.5 sm:p-5">
+              <div id="cntDays" class="font-serif text-3xl sm:text-5xl font-bold text-[#fae4ad] tabular-nums">
+                27 394
+              </div>
+              <div class="mt-1 text-xs sm:text-sm text-[#c8bca3]">дней</div>
+            </div>
+
+            <div class="rounded-2xl border border-[#e5bc63]/20 bg-[#061712]/90 p-3.5 sm:p-5">
+              <div id="cntHours" class="font-serif text-3xl sm:text-5xl font-bold text-[#fae4ad] tabular-nums">
+                00
+              </div>
+              <div class="mt-1 text-xs sm:text-sm text-[#c8bca3]">часов</div>
+            </div>
+
+            <div class="rounded-2xl border border-[#e5bc63]/20 bg-[#061712]/90 p-3.5 sm:p-5">
+              <div id="cntMinutes" class="font-serif text-3xl sm:text-5xl font-bold text-[#fae4ad] tabular-nums">
+                00
+              </div>
+              <div class="mt-1 text-xs sm:text-sm text-[#c8bca3]">минут</div>
+            </div>
+
+            <div class="rounded-2xl border border-[#e5bc63]/20 bg-[#061712]/90 p-3.5 sm:p-5">
+              <div id="cntSeconds" class="font-serif text-3xl sm:text-5xl font-bold text-[#f3d286] tabular-nums">
+                00
+              </div>
+              <div class="mt-1 text-xs sm:text-sm text-[#c8bca3]">секунд</div>
+            </div>
+          </div>
+
+          <p class="mt-4 text-xs sm:text-sm text-[#b5a990] leading-relaxed">
+            Отсчёт ведётся от символического 75-летнего пути длительностью 27 394 дня (75 лет и 1 день со вчерашнего юбилея), обновляясь каждую секунду в память о каждом светлом миге.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Главное поздравление -->
+    <section class="reveal-item max-w-3xl mx-auto">
+      <div class="relative rounded-3xl border border-[#e5bc63]/35 bg-gradient-to-b from-[#0e2d24]/95 to-[#071c16]/95 p-6 sm:p-11 shadow-[0_24px_64px_rgba(0,0,0,0.45)]">
+        <div class="flex items-center justify-center gap-3 text-[#e5bc63] mb-6">
+          <span class="h-px w-12 sm:w-20 bg-gradient-to-r from-transparent to-[#e5bc63]/60"></span>
+          <span class="font-serif italic text-xl sm:text-2xl text-[#f3d286]">От всего сердца</span>
+          <span class="h-px w-12 sm:w-20 bg-gradient-to-l from-transparent to-[#e5bc63]/60"></span>
+        </div>
+
+        <blockquote class="font-serif text-2xl sm:text-3xl md:text-[34px] leading-[1.42] text-[#faf3e3] text-center space-y-5">
+          <p>
+            «Дорогая аже! Поздравляю тебя с твоим прекрасным 75-летним юбилеем! Спасибо тебе за твою доброту, заботу, терпение и за то тепло, которым ты всегда согреваешь наш дом. Пусть каждый новый день приносит тебе спокойствие, радость, хорошие новости и крепкое здоровье. Желаю, чтобы рядом всегда были близкие люди, звучал смех и было как можно больше светлых моментов. Мы тебя очень любим и ценим!»
+          </p>
+        </blockquote>
+
+        <div class="mt-8 pt-6 border-t border-[#e5bc63]/20 text-center">
+          <p class="font-serif text-xl sm:text-2xl font-semibold text-[#f3d286]">
+            С любовью и уважением — от внука Алмаса и всей семьи.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Карточки тёплых пожеланий с 3D-наклоном -->
+    <section class="reveal-item">
+      <div class="text-center max-w-2xl mx-auto mb-8 sm:mb-10">
+        <p class="text-xs sm:text-sm uppercase tracking-[0.18em] text-[#e5bc63] font-semibold mb-2">
+          Наши главные пожелания
+        </p>
+        <h3 class="font-serif text-3xl sm:text-5xl font-bold text-[#faf3e3]">
+          За что мы тебя любим и чего желаем
+        </h3>
+      </div>
+
+      <div id="wishesGrid" class="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
+        <!-- Карточка 1 -->
+        <div class="wish-card-wrap">
+          <article class="wish-card rounded-3xl p-6 sm:p-7 h-full">
+            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-[#e5bc63]/35 bg-[#e5bc63]/10 text-2xl mb-4">
+              🏡
+            </div>
+            <h4 class="font-serif text-2xl sm:text-3xl font-bold text-[#fae4ad] mb-2.5">
+              Тепло и уют дома
+            </h4>
+            <p class="text-base sm:text-lg text-[#dfd4be] leading-relaxed">
+              Ты умеешь наполнить дом особым светом, вкусным запахом заботы и чувством защищённости. Пусть в нашем доме всегда царят гармония и тепло.
+            </p>
+          </article>
+        </div>
+
+        <!-- Карточка 2 -->
+        <div class="wish-card-wrap">
+          <article class="wish-card rounded-3xl p-6 sm:p-7 h-full">
+            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-[#e5bc63]/35 bg-[#e5bc63]/10 text-2xl mb-4">
+              🌿
+            </div>
+            <h4 class="font-serif text-2xl sm:text-3xl font-bold text-[#fae4ad] mb-2.5">
+              Крепкое здоровье и спокойствие
+            </h4>
+            <p class="text-base sm:text-lg text-[#dfd4be] leading-relaxed">
+              Пусть силы и бодрость сопровождают тебя каждый день, сон будет крепким, а на душе всегда будет тихий и светлый покой.
+            </p>
+          </article>
+        </div>
+
+        <!-- Карточка 3 -->
+        <div class="wish-card-wrap">
+          <article class="wish-card rounded-3xl p-6 sm:p-7 h-full">
+            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-[#e5bc63]/35 bg-[#e5bc63]/10 text-2xl mb-4">
+              ☀️
+            </div>
+            <h4 class="font-serif text-2xl sm:text-3xl font-bold text-[#fae4ad] mb-2.5">
+              Радость и добрые новости
+            </h4>
+            <p class="text-base sm:text-lg text-[#dfd4be] leading-relaxed">
+              Пусть телефон приносит только приятные звонки, каждый рассвет радует хорошей погодой, а поводов для искренней улыбки становится больше.
+            </p>
+          </article>
+        </div>
+
+        <!-- Карточка 4 -->
+        <div class="wish-card-wrap">
+          <article class="wish-card rounded-3xl p-6 sm:p-7 h-full">
+            <div class="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-[#e5bc63]/35 bg-[#e5bc63]/10 text-2xl mb-4">
+              💛
+            </div>
+            <h4 class="font-serif text-2xl sm:text-3xl font-bold text-[#fae4ad] mb-2.5">
+              Счастье рядом с близкими
+            </h4>
+            <p class="text-base sm:text-lg text-[#dfd4be] leading-relaxed">
+              Пусть дети, внуки и вся большая семья чаще собираются рядом, делятся успехами и окружают тебя вниманием и любовью.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Интерактивный блок со свечами и праздничным салютом -->
+    <section class="reveal-item max-w-3xl mx-auto">
+      <div class="rounded-3xl border border-[#e5bc63]/35 bg-gradient-to-b from-[#0d2a22]/95 to-[#061813]/95 p-6 sm:p-10 text-center shadow-[0_24px_64px_rgba(0,0,0,0.45)]">
+        <p class="text-xs sm:text-sm uppercase tracking-[0.18em] text-[#e5bc63] font-semibold mb-2">
+          Праздничные огоньки желаний
+        </p>
+        <h3 class="font-serif text-3xl sm:text-4xl font-bold text-[#faf3e3] mb-3">
+          Загадай желание на каждый огонёк
+        </h3>
+        <p class="text-base sm:text-lg text-[#d6cbb4] max-w-xl mx-auto mb-7">
+          Нажимай на любой огонёк на праздничном торте, чтобы загадать желание для аже, или запусти салют в честь её 75-летия!
+        </p>
+
+        <!-- Праздничный торт с 7 интерактивными свечами -->
+        <div class="mx-auto max-w-md pt-6 pb-2">
+          <div id="candlesRow" class="flex items-end justify-center gap-3 sm:gap-5 px-2">
+            <!-- Свечи генерируются скриптом для чистоты и доступности -->
+          </div>
+
+          <!-- Корж торта -->
+          <div class="relative mt-1 rounded-t-2xl rounded-b-3xl border border-[#e5bc63]/40 bg-gradient-to-b from-[#265646] via-[#173a2f] to-[#0d241d] pt-4 pb-5 px-5 shadow-[0_14px_30px_rgba(0,0,0,0.5)]">
+            <div class="h-2 w-full rounded-full bg-gradient-to-r from-[#d4a64a]/30 via-[#fae4ad]/80 to-[#d4a64a]/30 mb-3"></div>
+            <div class="font-serif text-xl sm:text-2xl font-bold tracking-wider text-[#fae4ad]">
+              С ЮБИЛЕЕМ • 75 ЛЕТ
+            </div>
+            <div class="mt-1 text-xs sm:text-sm text-[#cbbd9f]">
+              Нажми на свечу, чтобы зажечь или загадать желание
+            </div>
+          </div>
+        </div>
+
+        <!-- Сообщение при нажатии на свечу -->
+        <div
+          id="wishBanner"
+          class="mt-5 min-h-[3.25rem] flex items-center justify-center rounded-2xl border border-[#e5bc63]/20 bg-[#061611]/85 px-4 py-2.5 text-sm sm:text-base text-[#f7f1e3]"
+        >
+          Нажми на огонёк, чтобы увидеть тёплое пожелание для аже ✨
+        </div>
+
+        <!-- Кнопки управления огоньками и салютом -->
+        <div class="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4">
+          <button
+            id="lightAllCandlesBtn"
+            type="button"
+            class="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl border border-[#e5bc63]/45 bg-[#12372c] hover:bg-[#194a3b] px-6 py-3.5 text-sm sm:text-base font-semibold text-[#fae4ad] transition cursor-pointer"
+          >
+            <span>🕯️</span>
+            <span>Зажечь все огоньки</span>
+          </button>
+
+          <button
+            id="launchFireworkBtn"
+            type="button"
+            class="gold-seal-btn w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-3.5 text-sm sm:text-base font-semibold text-[#13221c] cursor-pointer"
+          >
+            <span>🎆</span>
+            <span>Запустить праздничный салют</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Подсказка внизу, как легко залить сайт на GitHub Pages -->
+    <section class="reveal-item max-w-3xl mx-auto">
+      <div class="rounded-2xl border border-[#e5bc63]/20 bg-[#081d17]/80 p-5 sm:p-7 text-sm sm:text-base text-[#cbbd9f]">
+        <div class="flex items-center gap-2.5 text-[#f3d286] font-semibold mb-2.5">
+          <span>🌐</span>
+          <span>Как опубликовать этот сайт бесплатно на GitHub Pages</span>
+        </div>
+        <ol class="list-decimal list-inside space-y-1.5 text-xs sm:text-sm leading-relaxed text-[#bfb297]">
+          <li>Создай новый публичный репозиторий на GitHub (например, <span class="text-[#fae4ad] font-mono">aje-75-years</span>).</li>
+          <li>Загрузи этот файл под именем <span class="text-[#fae4ad] font-mono">index.html</span> в корень репозитория и зафиксируй изменения (Commit).</li>
+          <li>Зайди в <span class="text-[#fae4ad]">Settings → Pages</span>, в разделе <span class="text-[#fae4ad] font-mono">Build and deployment</span> выбери ветку <span class="text-[#fae4ad] font-mono">main</span> (папку <span class="text-[#fae4ad] font-mono">/ (root)</span>) и нажми <span class="text-[#fae4ad]">Save</span>.</li>
+          <li>Через пару минут сайт будет доступен по ссылке вида <span class="text-[#fae4ad] font-mono">https://твой-логин.github.io/aje-75-years/</span> — её можно смело отправить аже и родным.</li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <footer class="relative z-10 border-t border-[#e5bc63]/15 py-6 px-4 text-center text-xs sm:text-sm text-[#9f937b]">
+    С любовью к дорогой аже • Сделано от внука Алмаса и всей семьи
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. ПРИВЕТСТВЕННЫЙ КОНВЕРТ И МЯГКАЯ МЕЛОДИЯ (WEB AUDIO API)
+      // =========================================================================
+      const envelopeOverlay = document.getElementById('envelopeOverlay');
+      const openEnvelopeBtn = document.getElementById('openEnvelopeBtn');
+      const soundToggleBtn = document.getElementById('soundToggleBtn');
+      const soundIcon = document.getElementById('soundIcon');
+      const soundLabel = document.getElementById('soundLabel');
+
+      let audioCtx = null;
+      let melodyTimer = null;
+      let isMelodyPlaying = false;
+      let noteStep = 0;
+
+      // Тёплая пентатоническая / лирическая последовательность нот (Гц)
+      const gentleNotes = [
+        261.63, 329.63, 392.00, 523.25, // C4, E4, G4, C5
+        493.88, 392.00, 329.63, 293.66, // B4, G4, E4, D4
+        261.63, 349.23, 440.00, 523.25, // C4, F4, A4, C5
+        440.00, 392.00, 329.63, 261.63  // A4, G4, E4, C4
+      ];
+
+      function ensureAudio() {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (AudioContextClass) {
+            audioCtx = new AudioContextClass();
+          }
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playSoftBell(freq) {
+        const ctxA = ensureAudio();
+        if (!ctxA || !isMelodyPlaying) return;
+
+        try {
+          const now = ctxA.currentTime;
+          const osc = ctxA.createOscillator();
+          const overtone = ctxA.createOscillator();
+          const gain = ctxA.createGain();
+          const overtoneGain = ctxA.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+
+          overtone.type = 'triangle';
+          overtone.frequency.setValueAtTime(freq * 2, now);
+
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(0.045, now + 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.55);
+
+          overtoneGain.gain.setValueAtTime(0.14, now);
+
+          osc.connect(gain);
+          overtone.connect(overtoneGain);
+          overtoneGain.connect(gain);
+          gain.connect(ctxA.destination);
+
+          osc.start(now);
+          overtone.start(now);
+          osc.stop(now + 1.6);
+          overtone.stop(now + 1.6);
+        } catch (err) {
+          // Игнорируем ограничения браузера, если аудио недоступно
+        }
+      }
+
+      function startMelody() {
+        if (isMelodyPlaying) return;
+        ensureAudio();
+        isMelodyPlaying = true;
+        updateSoundButtonUI();
+
+        playSoftBell(gentleNotes[noteStep % gentleNotes.length]);
+        noteStep++;
+
+        melodyTimer = window.setInterval(() => {
+          if (!isMelodyPlaying) return;
+          playSoftBell(gentleNotes[noteStep % gentleNotes.length]);
+          noteStep++;
+        }, 1250);
+      }
+
+      function stopMelody() {
+        isMelodyPlaying = false;
+        if (melodyTimer) {
+          clearInterval(melodyTimer);
+          melodyTimer = null;
+        }
+        updateSoundButtonUI();
+      }
+
+      function updateSoundButtonUI() {
+        soundToggleBtn.setAttribute('aria-pressed', String(isMelodyPlaying));
+        if (isMelodyPlaying) {
+          soundIcon.textContent = '🔊';
+          soundLabel.textContent = 'Мелодия: вкл';
+          soundToggleBtn.classList.add('border-[#f3d286]/70', 'text-[#fae4ad]');
+        } else {
+          soundIcon.textContent = '🔇';
+          soundLabel.textContent = 'Мелодия: выкл';
+          soundToggleBtn.classList.remove('border-[#f3d286]/70', 'text-[#fae4ad]');
+        }
+      }
+
+      soundToggleBtn.addEventListener('click', () => {
+        if (isMelodyPlaying) {
+          stopMelody();
+        } else {
+          startMelody();
+        }
+      });
+
+      openEnvelopeBtn.addEventListener('click', () => {
+        startMelody();
+        launchCelebrationBurst(5);
+
+        envelopeOverlay.style.opacity = '0';
+        envelopeOverlay.style.transform = 'scale(1.03)';
+        window.setTimeout(() => {
+          envelopeOverlay.classList.add('hidden');
+        }, 650);
+      });
+
+      // =========================================================================
+      // 2. ЖИВОЙ СЧЁТЧИК 75-ЛЕТНЕГО ПУТИ (ОБНОВЛЯЕТСЯ КАЖДУЮ СЕКУНДУ)
+      // =========================================================================
+      // 75 календарных лет + 1 день со вчерашнего юбилея = 27 394 дня
+      const BASE_DAYS = 27394;
+      const counterAnchorMs = Date.now();
+
+      const cntDaysEl = document.getElementById('cntDays');
+      const cntHoursEl = document.getElementById('cntHours');
+      const cntMinutesEl = document.getElementById('cntMinutes');
+      const cntSecondsEl = document.getElementById('cntSeconds');
+
+      function updateLiveCounter() {
+        const elapsedSec = Math.floor((Date.now() - counterAnchorMs) / 1000);
+        const totalSec = BASE_DAYS * 86400 + Math.max(0, elapsedSec);
+
+        const days = Math.floor(totalSec / 86400);
+        const remAfterDays = totalSec % 86400;
+        const hours = Math.floor(remAfterDays / 3600);
+        const minutes = Math.floor((remAfterDays % 3600) / 60);
+        const seconds = remAfterDays % 60;
+
+        cntDaysEl.textContent = days.toLocaleString('ru-RU');
+        cntHoursEl.textContent = String(hours).padStart(2, '0');
+        cntMinutesEl.textContent = String(minutes).padStart(2, '0');
+        cntSecondsEl.textContent = String(seconds).padStart(2, '0');
+      }
+
+      updateLiveCounter();
+      window.setInterval(updateLiveCounter, 1000);
+
+      // =========================================================================
+      // 3. ПОЯВЛЕНИЕ ПРИ СКРОЛЛЕ (INTERSECTION OBSERVER) И 3D-НАКЛОН КАРТОЧЕК
+      // =========================================================================
+      const revealEls = document.querySelectorAll('.reveal-item');
+      if ('IntersectionObserver' in window) {
+        const observer = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                entry.target.classList.add('is-visible');
+                observer.unobserve(entry.target);
+              }
+            });
+          },
+          { threshold: 0.12 }
+        );
+        revealEls.forEach((el) => observer.observe(el));
+      } else {
+        revealEls.forEach((el) => el.classList.add('is-visible'));
+      }
+
+      // 3D-наклон карточек при наведении / касании
+      const wishWraps = document.querySelectorAll('.wish-card-wrap');
+      wishWraps.forEach((wrap) => {
+        const card = wrap.querySelector('.wish-card');
+        if (!card) return;
+
+        function applyTilt(clientX, clientY) {
+          const rect = wrap.getBoundingClientRect();
+          const xNorm = (clientX - rect.left) / rect.width - 0.5;
+          const yNorm = (clientY - rect.top) / rect.height - 0.5;
+          const rotateY = xNorm * 14;
+          const rotateX = -yNorm * 14;
+          card.style.transform = `rotateX(${rotateX.toFixed(2)}deg) rotateY(${rotateY.toFixed(2)}deg) translateY(-4px)`;
+        }
+
+        function resetTilt() {
+          card.style.transform = 'rotateX(0deg) rotateY(0deg) translateY(0px)';
+        }
+
+        wrap.addEventListener('mousemove', (e) => applyTilt(e.clientX, e.clientY));
+        wrap.addEventListener('mouseleave', resetTilt);
+        wrap.addEventListener(
+          'touchmove',
+          (e) => {
+            if (e.touches && e.touches[0]) {
+              applyTilt(e.touches[0].clientX, e.touches[0].clientY);
+            }
+          },
+          { passive: true }
+        );
+        wrap.addEventListener('touchend', resetTilt);
+      });
+
+      // Лёгкий параллакс блока счётчика при движении мыши или гироскопе телефона
+      const parallaxCounter = document.getElementById('parallaxCounter');
+      window.addEventListener('mousemove', (e) => {
+        if (!parallaxCounter) return;
+        const nx = (e.clientX / window.innerWidth - 0.5) * 2;
+        const ny = (e.clientY / window.innerHeight - 0.5) * 2;
+        parallaxCounter.style.transform = `translate3d(${(-nx * 6).toFixed(1)}px, ${(-ny * 4).toFixed(1)}px, 0)`;
+      });
+
+      window.addEventListener('deviceorientation', (e) => {
+        if (!parallaxCounter || e.gamma === null || e.beta === null) return;
+        const gx = Math.max(-20, Math.min(20, e.gamma)) / 20;
+        const by = Math.max(-20, Math.min(20, e.beta - 45)) / 20;
+        parallaxCounter.style.transform = `translate3d(${(gx * 8).toFixed(1)}px, ${(by * 5).toFixed(1)}px, 0)`;
+      });
+
+      // =========================================================================
+      // 4. ИНТЕРАКТИВНЫЕ СВЕЧИ НА ТОРТЕ И ПОЖЕЛАНИЯ
+      // =========================================================================
+      const candlesRow = document.getElementById('candlesRow');
+      const wishBanner = document.getElementById('wishBanner');
+      const lightAllCandlesBtn = document.getElementById('lightAllCandlesBtn');
+      const launchFireworkBtn = document.getElementById('launchFireworkBtn');
+      const fireworkHeaderBtn = document.getElementById('fireworkHeaderBtn');
+
+      const candleWishes = [
+        'Пусть здоровье будет крепким, а каждый день приносит бодрость и лёгкость!',
+        'Пусть в доме всегда будет тепло, уют и радостный смех близких!',
+        'Пусть каждый рассвет дарит добрые новости и спокойствие на сердце!',
+        'Пусть рядом всегда будут любящие дети и внуки — мы тебя очень ценим!',
+        'Пусть каждый новый год жизни будет светлым, мирным и счастливым!',
+        'Пусть мечты и пожелания сбываются легко и вовремя!',
+        'С 75-летием, любимая аже! Спасибо тебе за всё тепло и заботу!',
+      ];
+
+      const candleButtons = [];
+
+      function setCandleLit(index, isLit, showMessage = true) {
+        const item = candleButtons[index];
+        if (!item) return;
+        item.lit = isLit;
+        item.btn.setAttribute('aria-pressed', String(isLit));
+        item.flameEl.style.opacity = isLit ? '1' : '0';
+        item.flameEl.style.transform = isLit
+          ? 'translateX(-50%) scale(1)'
+          : 'translateX(-50%) scale(0.2)';
+
+        if (isLit && showMessage) {
+          wishBanner.textContent = `🕯️ Огонёк №${index + 1}: «${candleWishes[index % candleWishes.length]}»`;
+          launchCelebrationBurst(1);
+        }
+      }
+
+      candleWishes.forEach((_, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('aria-label', `Огонёк желания №${idx + 1}`);
+        btn.setAttribute('aria-pressed', 'true');
+        btn.className =
+          'group relative flex flex-col items-center focus:outline-none cursor-pointer transition-transform hover:-translate-y-1';
+
+        const flameEl = document.createElement('span');
+        flameEl.className =
+          'candle-flame pointer-events-none absolute -top-6 left-1/2 w-3.5 h-5 rounded-full transition-opacity duration-300';
+        flameEl.style.background =
+          'radial-gradient(circle at 50% 65%, #fff9db 0%, #ffd166 55%, #f77f00 100%)';
+        flameEl.style.borderRadius = '50% 50% 50% 50% / 65% 65% 35% 35%';
+
+        const waxEl = document.createElement('span');
+        waxEl.className =
+          'block w-3.5 sm:w-4 h-11 sm:h-13 rounded-t-md rounded-b-sm border border-[#fae4ad]/50 shadow-md';
+        waxEl.style.background = 'linear-gradient(180deg, #fff1c4 0%, #d4a64a 65%, #9a6e1d 100%)';
+
+        btn.appendChild(flameEl);
+        btn.appendChild(waxEl);
+        candlesRow.appendChild(btn);
+
+        const stateObj = { btn, flameEl, lit: true };
+        candleButtons.push(stateObj);
+
+        btn.addEventListener('click', () => {
+          const nextState = !stateObj.lit;
+          setCandleLit(idx, nextState, true);
+        });
+      });
+
+      lightAllCandlesBtn.addEventListener('click', () => {
+        candleButtons.forEach((_, idx) => setCandleLit(idx, false, false));
+        window.setTimeout(() => {
+          candleButtons.forEach((_, idx) => setCandleLit(idx, true, false));
+          wishBanner.textContent =
+            '✨ Все 7 праздничных огоньков зажжены! Пусть каждое желание для аже сбудется!';
+          launchCelebrationBurst(4);
+        }, 90);
+      });
+
+      launchFireworkBtn.addEventListener('click', () => launchCelebrationBurst(5));
+      if (fireworkHeaderBtn) {
+        fireworkHeaderBtn.addEventListener('click', () => launchCelebrationBurst(4));
+      }
+
+      // =========================================================================
+      // 5. САЛЮТ ИЗ ЗОЛОТЫХ ИСКР И КОНФЕТТИ НА CANVAS
+      // =========================================================================
+      const canvas = document.getElementById('celebrationCanvas');
+      const ctx = canvas.getContext('2d');
+      let particles = [];
+      let animFrameId = null;
+
+      function resizeCelebrationCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      resizeCelebrationCanvas();
+      window.addEventListener('resize', resizeCelebrationCanvas);
+
+      const palette = ['#fff0c2', '#f3d286', '#d4a64a', '#74e3b8', '#ffe8a3', '#ffffff'];
+
+      function createBurst(cx, cy, count = 48) {
+        for (let i = 0; i < count; i++) {
+          const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.25;
+          const speed = 2.2 + Math.random() * 6.2;
+          const isSpark = Math.random() > 0.35;
+          particles.push({
+            x: cx,
+            y: cy,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 1.4,
+            gravity: isSpark ? 0.11 : 0.07,
+            drag: 0.985,
+            size: isSpark ? 2 + Math.random() * 2.5 : 4 + Math.random() * 4.5,
+            alpha: 1,
+            decay: 0.011 + Math.random() * 0.012,
+            color: palette[Math.floor(Math.random() * palette.length)],
+            rotation: Math.random() * Math.PI * 2,
+            vRot: (Math.random() - 0.5) * 0.18,
+            isSpark,
+          });
+        }
+      }
+
+      function launchCelebrationBurst(burstCount = 3) {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+
+        for (let b = 0; b < burstCount; b++) {
+          window.setTimeout(() => {
+            const bx = w * (0.18 + Math.random() * 0.64);
+            const by = h * (0.18 + Math.random() * 0.42);
+            createBurst(bx, by, 52);
+            if (!animFrameId) {
+              runFireworks();
+            }
+          }, b * 220);
+        }
+      }
+
+      function runFireworks() {
+        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
+        const nextParticles = [];
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          p.vx *= p.drag;
+          p.vy = p.vy * p.drag + p.gravity;
+          p.x += p.vx;
+          p.y += p.vy;
+          p.rotation += p.vRot;
+          p.alpha -= p.decay;
+
+          if (p.alpha > 0.02) {
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, p.alpha);
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rotation);
+
+            if (p.isSpark) {
+              ctx.fillStyle = p.color;
+              ctx.shadowColor = p.color;
+              ctx.shadowBlur = 10;
+              ctx.beginPath();
+              ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+              ctx.fill();
+            } else {
+              ctx.fillStyle = p.color;
+              ctx.fillRect(-p.size * 0.6, -p.size * 0.35, p.size * 1.2, p.size * 0.7);
+            }
+
+            ctx.restore();
+            nextParticles.push(p);
+          }
+        }
+
+        particles = nextParticles;
+        if (particles.length > 0) {
+          animFrameId = window.requestAnimationFrame(runFireworks);
+        } else {
+          ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+          animFrameId = null;
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
