@@ -15,6 +15,7 @@ permissions:
 jobs:
   stream:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -40,11 +41,11 @@ jobs:
       - name: Setup Start IP
         run: |
           if [ ! -f "time.txt" ]; then
-            echo "0.0.0.0" > time.txt
+            echo "0" > time.txt
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git add time.txt
-            git commit -m "Initialize IPv4 state [skip ci]" || true
+            git commit -m "Initialize IPv4 counter state [skip ci]" || true
             git push || true
           fi
 
@@ -63,7 +64,7 @@ jobs:
           source /tmp/ip_env.sh
           echo "START_IP_INT=$START_IP_INT" >> $GITHUB_ENV
           echo "START_IP_STR=$START_IP_STR" >> $GITHUB_ENV
-          echo "$START_IP_STR" > time.txt
+          echo "$START_IP_INT" > time.txt
 
       - name: Create Python IPv4 Ticker Script
         run: |
@@ -74,7 +75,7 @@ jobs:
 
           MAX_IP = 1 << 32
           IP_PER_SEC = 192  # Та же скорость, что была при 12 FPS * 16 ячеек
-          TICK_HZ = 12      # Обновление сетки 12 раз/сек, чтобы не дёргать диск на 30 FPS
+          TICK_HZ = 12      # Обновление сетки 12 раз/сек
 
           start_ip_int = int(os.environ.get("START_IP_INT", "0")) % MAX_IP
           runner_start = int(os.environ.get("START_RUNNER_TIME", str(int(time.time()))))
@@ -82,8 +83,8 @@ jobs:
 
           def atomic_write(path, content):
               tmp = path + ".tmp"
-              with open(tmp, "w", encoding="utf-8") as f:
-                  f.write(content)
+              with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+                  f.write(content.replace("\r", ""))
               os.replace(tmp, path)
 
           def classify(n):
@@ -100,18 +101,17 @@ jobs:
               return ""
 
           def write_state(ip_int):
-              cur_ip = str(ipaddress.IPv4Address(ip_int % MAX_IP))
-              rows = []
+              cur_num = ip_int % MAX_IP
+              cells = []
               for r in range(4):
-                  items = []
                   for c in range(4):
-                      val = (ip_int + r * 4 + c) % MAX_IP
+                      val = (cur_num + r * 4 + c) % MAX_IP
                       tag = classify(val)
                       s = str(ipaddress.IPv4Address(val))
-                      items.append(f"{s:<15} {tag:<6}".rstrip())
-                  rows.append(" | ".join(items))
-              atomic_write("ip_grid.txt", "\n".join(rows) + "\n")
-              atomic_write("time.txt", cur_ip + "\n")
+                      line = f"{s} {tag}".strip()
+                      cells.append(line)
+              atomic_write("ip_cells.txt", "\n".join(cells) + "\n")
+              atomic_write("time.txt", str(cur_num) + "\n")
 
           t0 = time.monotonic()
           write_state(start_ip_int)
@@ -135,38 +135,101 @@ jobs:
           GH_PAT: ${{ secrets.GH_PAT }}
         run: |
           START_RUNNER_TIME=$(date +%s)
-          TARGET_RUNNER_TIME=$((START_RUNNER_TIME + 20700))
+          TARGET_RUNNER_TIME=$((START_RUNNER_TIME + 20400))
           export START_RUNNER_TIME TARGET_RUNNER_TIME
 
           python ipv4_ticker.py &
           TICKER_PID=$!
           trap 'kill $TICKER_PID 2>/dev/null || true' EXIT
 
-          for _ in $(seq 1 20); do
-            [ -s ip_grid.txt ] && break
+          for i in $(seq 1 16); do
+            printf "0.0.0.0\n" >> ip_cells.txt
+          done
+
+          for _ in $(seq 1 25); do
+            [ -s ip_cells.txt ] && break
             sleep 0.2
           done
 
           USE_TRACK=0
-          if [ -f "track.mp3" ] && ffmpeg -v error -i track.mp3 -f null - >/dev/null 2>&1; then
-            USE_TRACK=1
+          if [ -f "track.mp3" ] && [ -s "track.mp3" ] && ! grep -q "version https://git-lfs.github.com" track.mp3 2>/dev/null; then
+            if ffmpeg -v error -i track.mp3 -f null - >> ffmpeg_debug.log 2>&1; then
+              USE_TRACK=1
+              echo "[AUDIO] track.mp3 OK ($(wc -c < track.mp3) bytes)" | tee -a ffmpeg_debug.log
+            else
+              echo "[AUDIO] track.mp3 failed ffmpeg check -> FALLBACK lavfi" | tee -a ffmpeg_debug.log
+            fi
+          else
+            echo "[AUDIO] track.mp3 missing/empty/LFS -> FALLBACK lavfi" | tee -a ffmpeg_debug.log
           fi
 
-          VF="fps=fps=30,setpts=PTS-STARTPTS,drawgrid=width=1280/4:height=720/4:thickness=2:color=white@0.22,drawtext=fontfile='${FONT_FILE}':textfile='ip_grid.txt':reload=1:fontcolor=white:fontsize=28:line_spacing=152:x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.45:boxborderw=8"
+          CELL_FILTERS=""
+          idx=0
+          for r in 0 1 2 3; do
+            for c in 0 1 2 3; do
+              x_expr="(${c}*320+160-text_w/2)"
+              y_expr="(${r}*180+90-text_h/2)"
+              CELL_FILTERS="${CELL_FILTERS},drawtext=fontfile='${FONT_FILE}':textfile='ip_cells.txt':reload=1:start_number=${idx}:fontcolor=white:fontsize=26:x=${x_expr}:y=${y_expr}:box=1:boxcolor=black@0.35:boxborderw=6"
+              # В FFmpeg textfile с start_number читает строки с конца/индекса не всегда одинаково;
+              # надёжнее задать через sed-файл или единый фильтр ниже.
+              idx=$((idx + 1))
+            done
+          done
+
+          cat << 'PYEOF' > /tmp/build_vf.py
+          parts = ["fps=fps=30,setpts=PTS-STARTPTS", "drawgrid=width=320:height=180:thickness=2:color=white@0.22"]
+          font = "${FONT_FILE}"
+          idx = 0
+          for r in range(4):
+              for c in range(4):
+                  cell_file = f"/tmp/cell_{idx}.txt"
+                  x_expr = f"({c}*320+160-text_w/2)"
+                  y_expr = f"({r}*180+90-text_h/2)"
+                  parts.append(
+                      f"drawtext=fontfile='{font}':textfile='{cell_file}':reload=1:"
+                      f"fontcolor=white:fontsize=26:x={x_expr}:y={y_expr}:"
+                      f"box=1:boxcolor=black@0.35:boxborderw=6"
+                  )
+                  idx += 1
+          open("/tmp/vf.txt", "w", encoding="utf-8").write(",".join(parts))
+          PYEOF
+          python3 /tmp/build_vf.py
+
+          (
+            while [ $(date +%s) -lt $((TARGET_RUNNER_TIME + 30)) ]; do
+              if [ -f "ip_cells.txt" ]; then
+                python3 - << 'EOF'
+          import os
+          lines = open("ip_cells.txt", "r", encoding="utf-8").read().splitlines()
+          for i in range(16):
+              val = lines[i] if i < len(lines) else ""
+              tmp = f"/tmp/cell_{i}.txt.tmp"
+              with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+                  f.write(val)
+              os.replace(tmp, f"/tmp/cell_{i}.txt")
+          EOF
+              fi
+              sleep 0.08
+            done
+          ) &
+          SPLIT_PID=$!
+          trap 'kill $TICKER_PID $SPLIT_PID 2>/dev/null || true' EXIT
+
+          VF=$(cat /tmp/vf.txt)
 
           while [ $(date +%s) -lt $TARGET_RUNNER_TIME ]; do
             NOW=$(date +%s)
             LEFT_SEC=$((TARGET_RUNNER_TIME - NOW))
             [ $LEFT_SEC -le 15 ] && break
 
-            CUR_IP_LOG=$(tr -d '[:space:]' < time.txt 2>/dev/null || echo "$START_IP_STR")
-            echo "FFmpeg 720p 30fps IPv4 4x4 | осталось: ${LEFT_SEC}с | IP: $CUR_IP_LOG"
+            CUR_NUM_LOG=$(tr -d '[:space:]' < time.txt 2>/dev/null || echo "$START_IP_INT")
+            echo "FFmpeg 720p 30fps IPv4 4x4 | осталось: ${LEFT_SEC}с | IP_NUM: $CUR_NUM_LOG"
 
             if [ "$USE_TRACK" -eq 1 ]; then
               AUDIO_ARGS=(-stream_loop -1 -i track.mp3)
-              AF="[1:a]aresample=async=1:first_pts=0,asetpts=N/SR/TB,volume=0.25[a]"
+              AF="[1:a]aresample=async=1:first_pts=0,asetpts=N/SR/TB,volume=0.55[a]"
             else
-              AUDIO_ARGS=(-f lavfi -i "anoisesrc=color=pink:amplitude=0.04,lowpass=f=420,aecho=0.8:0.88:60:0.4")
+              AUDIO_ARGS=(-f lavfi -i "anoisesrc=color=pink:amplitude=0.05,lowpass=f=420,aecho=0.8:0.88:60:0.4")
               AF="[1:a]aresample=async=1:first_pts=0,asetpts=N/SR/TB,volume=0.35[a]"
             fi
 
@@ -190,14 +253,26 @@ jobs:
             sleep 3
           done
 
-          FINAL_IP=$(tr -d '[:space:]' < time.txt 2>/dev/null || echo "$START_IP_STR")
-          echo "$FINAL_IP" > time.txt
+          kill $TICKER_PID $SPLIT_PID 2>/dev/null || true
+
+          FINAL_NUM=$(python3 - << 'EOF'
+          import ipaddress
+          MAX_IP = 1 << 32
+          raw = open("time.txt", "r", encoding="utf-8").read().strip() if os.path.exists("time.txt") else "0"
+          try:
+              n = int(raw) % MAX_IP if raw.isdigit() else int(ipaddress.IPv4Address(raw))
+          except Exception:
+              n = int(os.environ.get("START_IP_INT", "0")) % MAX_IP
+          print(n)
+          EOF
+          )
+          echo "$FINAL_NUM" > time.txt
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git pull --rebase origin main || true
           git add time.txt
-          git commit -m "Update IPv4 state to $FINAL_IP [skip ci]" || true
+          git commit -m "Update IPv4 counter to $FINAL_NUM [skip ci]" || true
           git push origin main || true
 
           curl -X POST \
