@@ -31,23 +31,14 @@ jobs:
 
       - name: Detect Font File
         run: |
-          FONT_FILE=""
-          for candidate in \
-            $(ls HelveticaItalic* 2>/dev/null | head -n 1) \
-            /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf \
-            /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
-          do
-            if [ -f "$candidate" ]; then
-              FONT_FILE="$candidate"
-              break
-            fi
-          done
-          echo "Используется шрифт: ${FONT_FILE:-none}"
+          FONT_FILE="/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
+          if [ ! -f "$FONT_FILE" ]; then
+            FONT_FILE="/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+          fi
           echo "FONT_FILE=$FONT_FILE" >> $GITHUB_ENV
 
-      - name: Setup Start IP & Formulas
+      - name: Setup Start IP
         run: |
-          MAX_IP=4294967296
           if [ ! -f "time.txt" ]; then
             echo "0.0.0.0" > time.txt
             git config user.name "github-actions[bot]"
@@ -62,10 +53,7 @@ jobs:
           MAX_IP = 1 << 32
           raw = open("time.txt", "r", encoding="utf-8").read().strip()
           try:
-              if raw.isdigit():
-                  ip_int = int(raw) % MAX_IP
-              else:
-                  ip_int = int(ipaddress.IPv4Address(raw))
+              ip_int = int(raw) % MAX_IP if raw.isdigit() else int(ipaddress.IPv4Address(raw))
           except Exception:
               ip_int = 0
           ip_str = str(ipaddress.IPv4Address(ip_int))
@@ -76,7 +64,6 @@ jobs:
           echo "START_IP_INT=$START_IP_INT" >> $GITHUB_ENV
           echo "START_IP_STR=$START_IP_STR" >> $GITHUB_ENV
           echo "$START_IP_STR" > time.txt
-          echo "Старт с IP: $START_IP_STR ($START_IP_INT / $MAX_IP)"
 
       - name: Create Python IPv4 Ticker Script
         run: |
@@ -87,15 +74,11 @@ jobs:
 
           MAX_IP = 1 << 32
           FPS = 12
-          CELLS = 16  # 4x4
-          STEP = FPS * CELLS  # 192 IP/sec
+          STEP = FPS * 16  # 4x4 = 16 IP за кадр
 
           start_ip_int = int(os.environ.get("START_IP_INT", "0")) % MAX_IP
           runner_start = int(os.environ.get("START_RUNNER_TIME", str(int(time.time()))))
           target_end = int(os.environ.get("TARGET_RUNNER_TIME", str(runner_start + 20700)))
-
-          GRID_FILE = "ip_grid.txt"
-          TIME_FILE = "time.txt"
 
           def atomic_write(path, content):
               tmp = path + ".tmp"
@@ -120,23 +103,21 @@ jobs:
               cur_ip = str(ipaddress.IPv4Address(ip_int % MAX_IP))
               rows = []
               for r in range(4):
-                  row_items = []
+                  items = []
                   for c in range(4):
-                      idx = r * 4 + c
-                      val = (ip_int + idx) % MAX_IP
+                      val = (ip_int + r * 4 + c) % MAX_IP
                       tag = classify(val)
                       s = str(ipaddress.IPv4Address(val))
-                      row_items.append(f"{s:<15} {tag:<6}".rstrip())
-                  rows.append(" | ".join(row_items))
-              atomic_write(GRID_FILE, "\n".join(rows) + "\n")
-              atomic_write(TIME_FILE, cur_ip + "\n")
+                      items.append(f"{s:<15} {tag:<6}".rstrip())
+                  rows.append(" | ".join(items))
+              atomic_write("ip_grid.txt", "\n".join(rows) + "\n")
+              atomic_write("time.txt", cur_ip + "\n")
 
           cur = start_ip_int
           write_state(cur)
 
           interval = 1.0 / FPS
           next_tick = time.monotonic() + interval
-
           while time.time() < target_end:
               now_m = time.monotonic()
               if now_m < next_tick:
@@ -153,39 +134,30 @@ jobs:
           GH_PAT: ${{ secrets.GH_PAT }}
         run: |
           START_RUNNER_TIME=$(date +%s)
-          TARGET_RUNNER_TIME=$((START_RUNNER_TIME + 20700)) # 5ч 45мин
+          TARGET_RUNNER_TIME=$((START_RUNNER_TIME + 20700))
           export START_RUNNER_TIME TARGET_RUNNER_TIME
 
           python ipv4_ticker.py &
           TICKER_PID=$!
           trap 'kill $TICKER_PID 2>/dev/null || true' EXIT
 
-          # Ждём первый кадр сетки, чтобы drawtext не читал пустой файл
           for _ in $(seq 1 20); do
             [ -s ip_grid.txt ] && break
             sleep 0.2
           done
 
-          FONT_ARG=""
-          if [ -n "${FONT_FILE:-}" ] && [ -f "$FONT_FILE" ]; then
-            FONT_ARG="fontfile='${FONT_FILE}':"
-          fi
-
-          # Рисуем сетку 4x4 во весь 854x480 через drawgrid + текст без угловых плашек
-          VF="fps=fps=12,setpts=PTS-STARTPTS,drawgrid=width=854/4:height=480/4:thickness=2:color=white@0.22,drawtext=${FONT_ARG}textfile='ip_grid.txt':reload=1:fontcolor=white:fontsize=18:line_spacing=102:x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.45:boxborderw=6"
+          VF="fps=fps=12,setpts=PTS-STARTPTS,drawgrid=width=854/4:height=480/4:thickness=2:color=white@0.22,drawtext=fontfile='${FONT_FILE}':textfile='ip_grid.txt':reload=1:fontcolor=white:fontsize=18:line_spacing=102:x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.45:boxborderw=6"
 
           while [ $(date +%s) -lt $TARGET_RUNNER_TIME ]; do
             NOW=$(date +%s)
             LEFT_SEC=$((TARGET_RUNNER_TIME - NOW))
-            if [ $LEFT_SEC -le 15 ]; then
-              break
-            fi
+            [ $LEFT_SEC -le 15 ] && break
 
             CUR_IP_LOG=$(tr -d '[:space:]' < time.txt 2>/dev/null || echo "$START_IP_STR")
-            echo "Запуск FFmpeg (480p 12fps IPv4 4x4). Осталось: $LEFT_SEC сек. Текущий IP: $CUR_IP_LOG"
+            echo "FFmpeg 480p 12fps IPv4 4x4 | осталось: ${LEFT_SEC}с | IP: $CUR_IP_LOG"
 
             EXIT_CODE=0
-            timeout $LEFT_SEC ffmpeg -loglevel info -stats_period 5 \
+            timeout $LEFT_SEC ffmpeg -loglevel warning -stats_period 5 \
               -re -f lavfi -i color=c=black:s=854x480:r=12 \
               -stream_loop -1 -i track.mp3 \
               -filter_complex "[0:v]${VF}[v];[1:a]asetpts=N/SR/TB,volume=0.25[a]" \
@@ -193,14 +165,14 @@ jobs:
               -c:v libx264 -preset ultrafast -fps_mode cfr -b:v 1100k -maxrate 1200k -bufsize 2400k -pix_fmt yuv420p -g 24 \
               -c:a aac -b:a 64k -ar 44100 \
               -f flv -flvflags no_duration_filesize \
-              "rtmp://a.rtmp.youtube.com/live2/$STREAM_KEY" >> ffmpeg_debug.log 2>&1 || EXIT_CODE=$?
+              "rtmp://a.rtmp.youtube.com/live2/$STREAM_KEY" > ffmpeg_debug.log 2>&1 || EXIT_CODE=$?
 
             if [ "$EXIT_CODE" -eq 124 ]; then
-              echo "5ч 45мин отработали штатно! Завершаем ранер."
               break
             fi
 
-            echo "Обрыв потока (код $EXIT_CODE), реконнект через 3 сек..."
+            echo "Обрыв потока (код $EXIT_CODE). Последние строки лога:"
+            tail -n 10 ffmpeg_debug.log || true
             sleep 3
           done
 
