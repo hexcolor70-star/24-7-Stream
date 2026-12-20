@@ -74,8 +74,8 @@ jobs:
           import time
 
           MAX_IP = 1 << 32
-          IP_PER_SEC = 192
           TICK_HZ = 12
+          STEP_PER_TICK = 16  # 1 = по 1 IP без пропусков; 16 = целыми сетками 4x4 (~192 IP/с)
 
           start_ip_int = int(os.environ.get("START_IP_INT", "0")) % MAX_IP
           runner_start = int(os.environ.get("START_RUNNER_TIME", str(int(time.time()))))
@@ -102,30 +102,34 @@ jobs:
 
           def write_state(ip_int):
               cur_num = ip_int % MAX_IP
-              cells = []
-              for r in range(4):
-                  for c in range(4):
-                      val = (cur_num + r * 4 + c) % MAX_IP
-                      tag = classify(val)
-                      s = str(ipaddress.IPv4Address(val))
-                      cells.append(f"{s} {tag}".strip())
-              atomic_write("ip_cells.txt", "\n".join(cells) + "\n")
+              for idx in range(16):
+                  val = (cur_num + idx) % MAX_IP
+                  tag = classify(val)
+                  s = str(ipaddress.IPv4Address(val))
+                  line = f"{s} {tag}".strip()
+                  atomic_write(f"/tmp/cell_{idx}.txt", line)
               atomic_write("time.txt", str(cur_num) + "\n")
 
-          t0 = time.monotonic()
-          write_state(start_ip_int)
+          cur_ip = start_ip_int
+          write_state(cur_ip)
 
           interval = 1.0 / TICK_HZ
-          next_tick = t0 + interval
+          next_tick = time.monotonic() + interval
+
           while time.time() < target_end:
               now_m = time.monotonic()
               if now_m < next_tick:
-                  time.sleep(min(0.05, next_tick - now_m))
+                  time.sleep(min(0.02, next_tick - now_m))
                   continue
-              elapsed = now_m - t0
-              offset = int(elapsed * IP_PER_SEC)
-              write_state((start_ip_int + offset) % MAX_IP)
+
+              steps = 1
+              while next_tick + interval <= now_m and steps < 8:
+                  next_tick += interval
+                  steps += 1
               next_tick += interval
+
+              cur_ip = (cur_ip + STEP_PER_TICK * steps) % MAX_IP
+              write_state(cur_ip)
           EOF
 
       - name: Start Stream Relay
@@ -138,39 +142,30 @@ jobs:
           TARGET_RUNNER_TIME=$((START_RUNNER_TIME + 20400))
           export START_RUNNER_TIME TARGET_RUNNER_TIME
 
-          python ipv4_ticker.py &
-          TICKER_PID=$!
-
-          : > ip_cells.txt
-          for i in $(seq 1 16); do
-            printf "0.0.0.0\n" >> ip_cells.txt
-          done
-
           for i in $(seq 0 15); do
             printf "0.0.0.0" > "/tmp/cell_${i}.txt"
           done
 
-          for _ in $(seq 1 25); do
-            [ -s ip_cells.txt ] && break
-            sleep 0.2
-          done
+          python ipv4_ticker.py &
+          TICKER_PID=$!
+          cleanup() {
+            kill "$TICKER_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
 
           USE_TRACK=0
-          TRACK_ABS="$(pwd)/track.mp3"
-          if [ -f "$TRACK_ABS" ] && [ -s "$TRACK_ABS" ] && ! grep -q "version https://git-lfs.github.com" "$TRACK_ABS" 2>/dev/null; then
-            FMT=$(ffprobe -v error -show_entries format=format_name -of default=nw=1:nk=1 "$TRACK_ABS" 2>/dev/null || true)
+          AUDIO_FILE="Mini Vandals - Spooked.mp3"
+          AUDIO_ABS="$(pwd)/${AUDIO_FILE}"
+          if [ -f "$AUDIO_ABS" ] && [ -s "$AUDIO_ABS" ] && ! grep -q "version https://git-lfs.github.com" "$AUDIO_ABS" 2>/dev/null; then
+            FMT=$(ffprobe -v error -show_entries format=format_name -of default=nw=1:nk=1 "$AUDIO_ABS" 2>/dev/null || true)
             if echo "$FMT" | grep -qiE "mp3|mp2|mpeg"; then
-              : > /tmp/track_loop.txt
-              for _ in $(seq 1 500); do
-                printf "file '%s'\n" "$TRACK_ABS" >> /tmp/track_loop.txt
-              done
               USE_TRACK=1
-              echo "[AUDIO] track.mp3 OK (fmt=${FMT}, $(wc -c < "$TRACK_ABS") bytes)" | tee -a ffmpeg_debug.log
+              echo "[AUDIO] ${AUDIO_FILE} OK (fmt=${FMT}, $(wc -c < "$AUDIO_ABS") bytes)" | tee -a ffmpeg_debug.log
             else
-              echo "[AUDIO] track.mp3 unexpected format (${FMT:-none}) -> FALLBACK lavfi" | tee -a ffmpeg_debug.log
+              echo "[AUDIO] ${AUDIO_FILE} unexpected format (${FMT:-none}) -> FALLBACK lavfi" | tee -a ffmpeg_debug.log
             fi
           else
-            echo "[AUDIO] track.mp3 missing/empty/LFS -> FALLBACK lavfi" | tee -a ffmpeg_debug.log
+            echo "[AUDIO] ${AUDIO_FILE} missing/empty/LFS -> FALLBACK lavfi" | tee -a ffmpeg_debug.log
           fi
 
           python3 - << 'PYEOF'
@@ -196,32 +191,6 @@ jobs:
               f.write(",".join(parts))
           PYEOF
 
-          (
-            while [ $(date +%s) -lt $((TARGET_RUNNER_TIME + 30)) ]; do
-              if [ -f "ip_cells.txt" ]; then
-                python3 - << 'EOF'
-          import os
-          try:
-              lines = open("ip_cells.txt", "r", encoding="utf-8").read().splitlines()
-          except Exception:
-              lines = []
-          for i in range(16):
-              val = lines[i] if i < len(lines) else ""
-              tmp = f"/tmp/cell_{i}.txt.tmp"
-              with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-                  f.write(val)
-              os.replace(tmp, f"/tmp/cell_{i}.txt")
-          EOF
-              fi
-              sleep 0.25
-            done
-          ) &
-          SPLIT_PID=$!
-          cleanup() {
-            kill "$TICKER_PID" "$SPLIT_PID" 2>/dev/null || true
-          }
-          trap cleanup EXIT
-
           VF=$(cat /tmp/vf.txt)
 
           while [ $(date +%s) -lt $TARGET_RUNNER_TIME ]; do
@@ -233,8 +202,8 @@ jobs:
             echo "FFmpeg 720p 30fps IPv4 4x4 | осталось: ${LEFT_SEC}с | IP_NUM: $CUR_NUM_LOG"
 
             if [ "$USE_TRACK" -eq 1 ]; then
-              AUDIO_ARGS=(-f concat -safe 0 -stream_loop -1 -i /tmp/track_loop.txt)
-              AF="[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,aresample=async=1:first_pts=0,volume=0.65[a]"
+              AUDIO_ARGS=(-stream_loop -1 -i "$AUDIO_ABS")
+              AF="[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,aresample=async=1:first_pts=0,volume=0.8[a]"
             else
               AUDIO_ARGS=(-f lavfi -i "anoisesrc=color=pink:amplitude=0.05,lowpass=f=420,aecho=0.8:0.88:60:0.4")
               AF="[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,aresample=async=1:first_pts=0,volume=0.35[a]"
