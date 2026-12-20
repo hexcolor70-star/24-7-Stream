@@ -28,7 +28,7 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          sudo apt-get install -y ffmpeg fonts-dejavu-core coreutils
 
       - name: Detect Font File
         run: |
@@ -193,13 +193,13 @@ jobs:
 
           VF=$(cat /tmp/vf.txt)
 
-          while [ $(date +%s) -lt $TARGET_RUNNER_TIME ]; do
+          while [ $(date +\%s) -lt$TARGET_RUNNER_TIME ]; do
             NOW=$(date +%s)
             LEFT_SEC=$((TARGET_RUNNER_TIME - NOW))
             [ $LEFT_SEC -le 15 ] && break
 
-            CUR_NUM_LOG=$(tr -d '[:space:]' < time.txt 2>/dev/null || echo "$START_IP_INT")
-            echo "FFmpeg 720p 30fps IPv4 4x4 | осталось: ${LEFT_SEC}с | IP_NUM: $CUR_NUM_LOG"
+            CUR_NUM_LOG=$(tr -d '[:space:]' < time.txt 2>/dev/null \vert{}\vert{} echo "$START_IP_INT")
+            echo "FFmpeg 720p 30fps IPv4 4x4 | осталось: ${LEFT_SEC}с \vert{} IP_NUM: $CUR_NUM_LOG"
 
             if [ "$USE_TRACK" -eq 1 ]; then
               AUDIO_ARGS=(-stream_loop -1 -i "$AUDIO_ABS")
@@ -210,57 +210,9 @@ jobs:
             fi
 
             EXIT_CODE=0
-            timeout $LEFT_SEC ffmpeg -loglevel warning -stats_period 5 \
+            set +o pipefail
+            timeout $LEFT_SEC stdbuf -oL -eL ffmpeg -loglevel info -stats -stats_period 5 \
               -re -f lavfi -i color=c=black:s=1280x720:r=30 \
               "${AUDIO_ARGS[@]}" \
               -filter_complex "[0:v]${VF}[v];${AF}" \
               -map "[v]" -map "[a]" \
-              -c:v libx264 -preset ultrafast -fps_mode cfr -b:v 2200k -maxrate 2600k -bufsize 5200k -pix_fmt yuv420p -g 60 -keyint_min 60 -sc_threshold 0 \
-              -c:a aac -b:a 128k -ar 44100 \
-              -f flv -flvflags no_duration_filesize \
-              "rtmp://a.rtmp.youtube.com/live2/$STREAM_KEY" 2>&1 | tee -a ffmpeg_debug.log || EXIT_CODE=${PIPESTATUS[0]}
-
-            if [ "$EXIT_CODE" -eq 124 ]; then
-              break
-            fi
-
-            echo "Обрыв потока (код $EXIT_CODE). Последние строки лога:"
-            tail -n 10 ffmpeg_debug.log || true
-            sleep 3
-          done
-
-          cleanup
-
-          FINAL_NUM=$(python3 - << 'EOF'
-          import ipaddress
-          import os
-          MAX_IP = 1 << 32
-          raw = open("time.txt", "r", encoding="utf-8").read().strip() if os.path.exists("time.txt") else "0"
-          try:
-              n = int(raw) % MAX_IP if raw.isdigit() else int(ipaddress.IPv4Address(raw))
-          except Exception:
-              n = int(os.environ.get("START_IP_INT", "0")) % MAX_IP
-          print(n)
-          EOF
-          )
-          echo "$FINAL_NUM" > time.txt
-
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git pull --rebase origin main || true
-          git add time.txt
-          git commit -m "Update IPv4 counter to $FINAL_NUM [skip ci]" || true
-          git push origin main || true
-
-          curl -sf -X POST \
-            -H "Authorization: token $GH_PAT" \
-            -H "Accept: application/vnd.github.v3+json" \
-            https://api.github.com/repos/${{ github.repository }}/dispatches \
-            -d '{"event_type":"next_stream"}'
-
-      - name: Upload Debug Log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ffmpeg-log
-          path: ffmpeg_debug.log
