@@ -75,7 +75,7 @@ jobs:
 
           MAX_IP = 1 << 32
           TICK_HZ = 12
-          STEP_PER_TICK = 16  # 1 = по 1 IP без пропусков; 16 = целыми сетками 4x4 (~192 IP/с)
+          STEP_PER_TICK = 16
 
           start_ip_int = int(os.environ.get("START_IP_INT", "0")) % MAX_IP
           runner_start = int(os.environ.get("START_RUNNER_TIME", str(int(time.time()))))
@@ -206,13 +206,4 @@ jobs:
               AF="[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,aresample=async=1:first_pts=0,volume=0.8[a]"
             else
               AUDIO_ARGS=(-f lavfi -i "anoisesrc=color=pink:amplitude=0.05,lowpass=f=420,aecho=0.8:0.88:60:0.4")
-              AF="[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,aresample=async=1:first_pts=0,volume=0.35[a]"
-            fi
-
-            EXIT_CODE=0
-            set +o pipefail
-            timeout $LEFT_SEC stdbuf -oL -eL ffmpeg -loglevel info -stats -stats_period 5 \
-              -re -f lavfi -i color=c=black:s=1280x720:r=30 \
-              "${AUDIO_ARGS[@]}" \
-              -filter_complex "[0:v]${VF}[v];${AF}" \
-              -map "[v]" -map "[a]" \
+              AF="[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,aresample=async=1:first_pts=0,volume=0.3
