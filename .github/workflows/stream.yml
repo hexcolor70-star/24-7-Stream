@@ -27,17 +27,22 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          pip install requests
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
 
       - name: Detect Font File
         run: |
-          FONT_FILE=$(ls HelveticaItalic* 2>/dev/null | head -n 1)
-          if [ -z "$FONT_FILE" ]; then
-            echo "Файл HelveticaItalic не найден, используем фоллбэк"
-            FONT_FILE="/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
-          fi
-          echo "Используется шрифт: $FONT_FILE"
+          FONT_FILE=""
+          for candidate in \
+            $(ls HelveticaItalic* 2>/dev/null | head -n 1) \
+            /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf \
+            /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+          do
+            if [ -f "$candidate" ]; then
+              FONT_FILE="$candidate"
+              break
+            fi
+          done
+          echo "Используется шрифт: ${FONT_FILE:-none}"
           echo "FONT_FILE=$FONT_FILE" >> $GITHUB_ENV
 
       - name: Setup Start IP & Formulas
@@ -52,9 +57,8 @@ jobs:
             git push || true
           fi
 
-          RAW_IP=$(tr -d '[:space:]' < time.txt)
           python3 - << 'EOF' > /tmp/ip_env.sh
-          import ipaddress, os, sys
+          import ipaddress
           MAX_IP = 1 << 32
           raw = open("time.txt", "r", encoding="utf-8").read().strip()
           try:
@@ -65,72 +69,20 @@ jobs:
           except Exception:
               ip_int = 0
           ip_str = str(ipaddress.IPv4Address(ip_int))
-          remaining = MAX_IP - ip_int
           print(f"START_IP_INT={ip_int}")
           print(f"START_IP_STR={ip_str}")
-          print(f"REMAINING_IPS={remaining}")
           EOF
           source /tmp/ip_env.sh
           echo "START_IP_INT=$START_IP_INT" >> $GITHUB_ENV
           echo "START_IP_STR=$START_IP_STR" >> $GITHUB_ENV
-          echo "REMAINING_IPS=$REMAINING_IPS" >> $GITHUB_ENV
+          echo "$START_IP_STR" > time.txt
           echo "Старт с IP: $START_IP_STR ($START_IP_INT / $MAX_IP)"
-
-      - name: Create Python Sub Updater Script
-        run: |
-          cat << 'EOF' > update_subs.py
-          import os
-          import time
-          import requests
-
-          API_KEY = os.environ.get("YOUTUBE_API_KEY", "")
-          CHANNEL_ID = os.environ.get("YOUTUBE_CHANNEL_ID", "")
-          GOAL = 100
-
-          SUBS_FILE = "subs.txt"
-          ALERT_FILE = "alert.txt"
-
-          def safe_write(filename, text):
-              tmp_file = filename + ".tmp"
-              with open(tmp_file, "w", encoding="utf-8") as f:
-                  f.write(text)
-              os.replace(tmp_file, filename)
-
-          safe_write(SUBS_FILE, f"Subscribers: -- / {GOAL}")
-          safe_write(ALERT_FILE, "")
-
-          max_sub_count = 0
-
-          def get_sub_count():
-              if not API_KEY or not CHANNEL_ID:
-                  return None
-              url = f"https://www.googleapis.com/youtube/v3/channels?part=statistics&id={CHANNEL_ID}&key={API_KEY}"
-              try:
-                  res = requests.get(url, timeout=5).json()
-                  return int(res["items"][0]["statistics"]["subscriberCount"])
-              except Exception as e:
-                  print(f"Error: {e}")
-                  return None
-
-          while True:
-              current_subs = get_sub_count()
-              if current_subs is not None:
-                  safe_write(SUBS_FILE, f"Subscribers: {current_subs} / {GOAL}")
-                  if max_sub_count > 0 and current_subs > max_sub_count:
-                      safe_write(ALERT_FILE, "Thanks for Subscribe!")
-                      time.sleep(10)
-                      safe_write(ALERT_FILE, "")
-                  if current_subs > max_sub_count:
-                      max_sub_count = current_subs
-              time.sleep(15)
-          EOF
 
       - name: Create Python IPv4 Ticker Script
         run: |
           cat << 'EOF' > ipv4_ticker.py
           import ipaddress
           import os
-          import sys
           import time
 
           MAX_IP = 1 << 32
@@ -176,9 +128,7 @@ jobs:
                       s = str(ipaddress.IPv4Address(val))
                       row_items.append(f"{s:<15} {tag:<6}".rstrip())
                   rows.append(" | ".join(row_items))
-              pct = (ip_int / MAX_IP) * 100.0
-              header = f"IPv4 4x4 | {cur_ip} ({ip_int}/{MAX_IP}, {pct:.6f}%)"
-              atomic_write(GRID_FILE, header + "\n" + "\n".join(rows) + "\n")
+              atomic_write(GRID_FILE, "\n".join(rows) + "\n")
               atomic_write(TIME_FILE, cur_ip + "\n")
 
           cur = start_ip_int
@@ -186,7 +136,6 @@ jobs:
 
           interval = 1.0 / FPS
           next_tick = time.monotonic() + interval
-          last_commit_sync = time.time()
 
           while time.time() < target_end:
               now_m = time.monotonic()
@@ -196,33 +145,34 @@ jobs:
               cur = (cur + STEP) % MAX_IP
               write_state(cur)
               next_tick += interval
-
-              # На случай аварийного падения ранера держим time.txt свежим
-              if time.time() - last_commit_sync >= 30:
-                  last_commit_sync = time.time()
           EOF
 
       - name: Start Stream Relay
         env:
           STREAM_KEY: ${{ secrets.YOUTUBE_STREAM_KEY }}
           GH_PAT: ${{ secrets.GH_PAT }}
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-          YOUTUBE_CHANNEL_ID: ${{ secrets.YOUTUBE_CHANNEL_ID }}
         run: |
-          echo "Subscribers: -- / 100" > subs.txt
-          touch alert.txt
-
           START_RUNNER_TIME=$(date +%s)
           TARGET_RUNNER_TIME=$((START_RUNNER_TIME + 20700)) # 5ч 45мин
           export START_RUNNER_TIME TARGET_RUNNER_TIME
 
-          python update_subs.py &
-          SUBS_PID=$!
-
           python ipv4_ticker.py &
           TICKER_PID=$!
+          trap 'kill $TICKER_PID 2>/dev/null || true' EXIT
 
-          trap 'kill $SUBS_PID $TICKER_PID 2>/dev/null || true' EXIT
+          # Ждём первый кадр сетки, чтобы drawtext не читал пустой файл
+          for _ in $(seq 1 20); do
+            [ -s ip_grid.txt ] && break
+            sleep 0.2
+          done
+
+          FONT_ARG=""
+          if [ -n "${FONT_FILE:-}" ] && [ -f "$FONT_FILE" ]; then
+            FONT_ARG="fontfile='${FONT_FILE}':"
+          fi
+
+          # Рисуем сетку 4x4 во весь 854x480 через drawgrid + текст без угловых плашек
+          VF="fps=fps=12,setpts=PTS-STARTPTS,drawgrid=width=854/4:height=480/4:thickness=2:color=white@0.22,drawtext=${FONT_ARG}textfile='ip_grid.txt':reload=1:fontcolor=white:fontsize=18:line_spacing=102:x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.45:boxborderw=6"
 
           while [ $(date +%s) -lt $TARGET_RUNNER_TIME ]; do
             NOW=$(date +%s)
@@ -231,14 +181,14 @@ jobs:
               break
             fi
 
-            CUR_IP_LOG=$(cat time.txt 2>/dev/null || echo "0.0.0.0")
+            CUR_IP_LOG=$(tr -d '[:space:]' < time.txt 2>/dev/null || echo "$START_IP_STR")
             echo "Запуск FFmpeg (480p 12fps IPv4 4x4). Осталось: $LEFT_SEC сек. Текущий IP: $CUR_IP_LOG"
 
             EXIT_CODE=0
             timeout $LEFT_SEC ffmpeg -loglevel info -stats_period 5 \
               -re -f lavfi -i color=c=black:s=854x480:r=12 \
               -stream_loop -1 -i track.mp3 \
-              -filter_complex "[0:v]fps=fps=12,setpts=PTS-STARTPTS,drawtext=fontfile='${FONT_FILE}':textfile='ip_grid.txt':reload=1:fontcolor=white:fontsize=15:x=18:y=110:line_spacing=18:box=1:boxcolor=black@0.55:boxborderw=8,drawtext=fontfile='${FONT_FILE}':text='@uttunbalacu9':fontcolor=white@0.35:fontsize=18:x=18:y=16,drawtext=fontfile='${FONT_FILE}':textfile='subs.txt':reload=1:fontcolor=white@0.65:fontsize=16:x=18:y=42,drawtext=fontfile='${FONT_FILE}':textfile='alert.txt':reload=1:fontcolor=white:fontsize=20:x=(w-text_w)/2:y=h-56:box=1:boxcolor=black@0.65:boxborderw=6[v];[1:a]asetpts=N/SR/TB,volume=0.35[a]" \
+              -filter_complex "[0:v]${VF}[v];[1:a]asetpts=N/SR/TB,volume=0.25[a]" \
               -map "[v]" -map "[a]" \
               -c:v libx264 -preset ultrafast -fps_mode cfr -b:v 1100k -maxrate 1200k -bufsize 2400k -pix_fmt yuv420p -g 24 \
               -c:a aac -b:a 64k -ar 44100 \
