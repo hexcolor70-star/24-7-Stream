@@ -73,8 +73,8 @@ jobs:
           import time
 
           MAX_IP = 1 << 32
-          FPS = 12
-          STEP = FPS * 16  # 4x4 = 16 IP за кадр
+          IP_PER_SEC = 192  # Та же скорость, что была при 12 FPS * 16 ячеек
+          TICK_HZ = 12      # Обновление сетки 12 раз/сек, чтобы не дёргать диск на 30 FPS
 
           start_ip_int = int(os.environ.get("START_IP_INT", "0")) % MAX_IP
           runner_start = int(os.environ.get("START_RUNNER_TIME", str(int(time.time()))))
@@ -113,18 +113,19 @@ jobs:
               atomic_write("ip_grid.txt", "\n".join(rows) + "\n")
               atomic_write("time.txt", cur_ip + "\n")
 
-          cur = start_ip_int
-          write_state(cur)
+          t0 = time.monotonic()
+          write_state(start_ip_int)
 
-          interval = 1.0 / FPS
-          next_tick = time.monotonic() + interval
+          interval = 1.0 / TICK_HZ
+          next_tick = t0 + interval
           while time.time() < target_end:
               now_m = time.monotonic()
               if now_m < next_tick:
                   time.sleep(min(0.05, next_tick - now_m))
                   continue
-              cur = (cur + STEP) % MAX_IP
-              write_state(cur)
+              elapsed = now_m - t0
+              offset = int(elapsed * IP_PER_SEC)
+              write_state((start_ip_int + offset) % MAX_IP)
               next_tick += interval
           EOF
 
@@ -146,13 +147,12 @@ jobs:
             sleep 0.2
           done
 
-          # Проверяем, живой ли track.mp3; если битый — уходим в lavfi-эмбиент
           USE_TRACK=0
           if [ -f "track.mp3" ] && ffmpeg -v error -i track.mp3 -f null - >/dev/null 2>&1; then
             USE_TRACK=1
           fi
 
-          VF="fps=fps=12,setpts=PTS-STARTPTS,drawgrid=width=854/4:height=480/4:thickness=2:color=white@0.22,drawtext=fontfile='${FONT_FILE}':textfile='ip_grid.txt':reload=1:fontcolor=white:fontsize=18:line_spacing=102:x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.45:boxborderw=6"
+          VF="fps=fps=30,setpts=PTS-STARTPTS,drawgrid=width=1280/4:height=720/4:thickness=2:color=white@0.22,drawtext=fontfile='${FONT_FILE}':textfile='ip_grid.txt':reload=1:fontcolor=white:fontsize=28:line_spacing=152:x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.45:boxborderw=8"
 
           while [ $(date +%s) -lt $TARGET_RUNNER_TIME ]; do
             NOW=$(date +%s)
@@ -160,26 +160,26 @@ jobs:
             [ $LEFT_SEC -le 15 ] && break
 
             CUR_IP_LOG=$(tr -d '[:space:]' < time.txt 2>/dev/null || echo "$START_IP_STR")
-            echo "FFmpeg 480p 12fps IPv4 4x4 | осталось: ${LEFT_SEC}с | IP: $CUR_IP_LOG"
+            echo "FFmpeg 720p 30fps IPv4 4x4 | осталось: ${LEFT_SEC}с | IP: $CUR_IP_LOG"
 
             if [ "$USE_TRACK" -eq 1 ]; then
               AUDIO_ARGS=(-stream_loop -1 -i track.mp3)
-              AF="[1:a]asetpts=N/SR/TB,volume=0.25[a]"
+              AF="[1:a]aresample=async=1:first_pts=0,asetpts=N/SR/TB,volume=0.25[a]"
             else
               AUDIO_ARGS=(-f lavfi -i "anoisesrc=color=pink:amplitude=0.04,lowpass=f=420,aecho=0.8:0.88:60:0.4")
-              AF="[1:a]asetpts=N/SR/TB,volume=0.35[a]"
+              AF="[1:a]aresample=async=1:first_pts=0,asetpts=N/SR/TB,volume=0.35[a]"
             fi
 
             EXIT_CODE=0
             timeout $LEFT_SEC ffmpeg -loglevel warning -stats_period 5 \
-              -re -f lavfi -i color=c=black:s=854x480:r=12 \
+              -re -f lavfi -i color=c=black:s=1280x720:r=30 \
               "${AUDIO_ARGS[@]}" \
               -filter_complex "[0:v]${VF}[v];${AF}" \
               -map "[v]" -map "[a]" \
-              -c:v libx264 -preset ultrafast -fps_mode cfr -b:v 1100k -maxrate 1200k -bufsize 2400k -pix_fmt yuv420p -g 24 \
-              -c:a aac -b:a 64k -ar 44100 \
+              -c:v libx264 -preset ultrafast -fps_mode cfr -b:v 2500k -maxrate 3000k -bufsize 6000k -pix_fmt yuv420p -g 60 \
+              -c:a aac -b:a 128k -ar 44100 \
               -f flv -flvflags no_duration_filesize \
-              "rtmp://a.rtmp.youtube.com/live2/$STREAM_KEY" > ffmpeg_debug.log 2>&1 || EXIT_CODE=$?
+              "rtmp://a.rtmp.youtube.com/live2/$STREAM_KEY" 2>&1 | tee -a ffmpeg_debug.log || EXIT_CODE=${PIPESTATUS[0]}
 
             if [ "$EXIT_CODE" -eq 124 ]; then
               break
