@@ -1,4 +1,4 @@
-name: 24/7 Live Stream Relay
+name: 24/7 Live Stream Relay (IPv4 4x4)
 
 on:
   workflow_dispatch:
@@ -33,41 +33,48 @@ jobs:
       - name: Detect Font File
         run: |
           FONT_FILE=$(ls HelveticaItalic* 2>/dev/null | head -n 1)
-          
           if [ -z "$FONT_FILE" ]; then
             echo "Файл HelveticaItalic не найден, используем фоллбэк"
-            FONT_FILE="HelveticaItalic.ttf"
+            FONT_FILE="/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
           fi
-          
           echo "Используется шрифт: $FONT_FILE"
           echo "FONT_FILE=$FONT_FILE" >> $GITHUB_ENV
 
-      - name: Setup Start Time & Formulas
+      - name: Setup Start IP & Formulas
         run: |
+          MAX_IP=4294967296
           if [ ! -f "time.txt" ]; then
-            echo "0" > time.txt
-            
+            echo "0.0.0.0" > time.txt
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git add time.txt
-            git commit -m "Initialize offset counter [skip ci]" || true
+            git commit -m "Initialize IPv4 state [skip ci]" || true
             git push || true
           fi
 
-          RAW_OFFSET=$(cat time.txt)
-          OFFSET=$(echo "$RAW_OFFSET" | tr -cd '0-9')
-          
-          if [ -z "$OFFSET" ]; then
-            OFFSET=0
-          fi
-
-          REMAINING_OFFSET=$((10000000 - OFFSET))
-          if [ $REMAINING_OFFSET -lt 0 ]; then
-            REMAINING_OFFSET=0
-          fi
-
-          echo "OFFSET=$OFFSET" >> $GITHUB_ENV
-          echo "REMAINING_OFFSET=$REMAINING_OFFSET" >> $GITHUB_ENV
+          RAW_IP=$(tr -d '[:space:]' < time.txt)
+          python3 - << 'EOF' > /tmp/ip_env.sh
+          import ipaddress, os, sys
+          MAX_IP = 1 << 32
+          raw = open("time.txt", "r", encoding="utf-8").read().strip()
+          try:
+              if raw.isdigit():
+                  ip_int = int(raw) % MAX_IP
+              else:
+                  ip_int = int(ipaddress.IPv4Address(raw))
+          except Exception:
+              ip_int = 0
+          ip_str = str(ipaddress.IPv4Address(ip_int))
+          remaining = MAX_IP - ip_int
+          print(f"START_IP_INT={ip_int}")
+          print(f"START_IP_STR={ip_str}")
+          print(f"REMAINING_IPS={remaining}")
+          EOF
+          source /tmp/ip_env.sh
+          echo "START_IP_INT=$START_IP_INT" >> $GITHUB_ENV
+          echo "START_IP_STR=$START_IP_STR" >> $GITHUB_ENV
+          echo "REMAINING_IPS=$REMAINING_IPS" >> $GITHUB_ENV
+          echo "Старт с IP: $START_IP_STR ($START_IP_INT / $MAX_IP)"
 
       - name: Create Python Sub Updater Script
         run: |
@@ -109,15 +116,90 @@ jobs:
               current_subs = get_sub_count()
               if current_subs is not None:
                   safe_write(SUBS_FILE, f"Subscribers: {current_subs} / {GOAL}")
-                  
                   if max_sub_count > 0 and current_subs > max_sub_count:
                       safe_write(ALERT_FILE, "Thanks for Subscribe!")
                       time.sleep(10)
                       safe_write(ALERT_FILE, "")
-                  
                   if current_subs > max_sub_count:
                       max_sub_count = current_subs
               time.sleep(15)
+          EOF
+
+      - name: Create Python IPv4 Ticker Script
+        run: |
+          cat << 'EOF' > ipv4_ticker.py
+          import ipaddress
+          import os
+          import sys
+          import time
+
+          MAX_IP = 1 << 32
+          FPS = 12
+          CELLS = 16  # 4x4
+          STEP = FPS * CELLS  # 192 IP/sec
+
+          start_ip_int = int(os.environ.get("START_IP_INT", "0")) % MAX_IP
+          runner_start = int(os.environ.get("START_RUNNER_TIME", str(int(time.time()))))
+          target_end = int(os.environ.get("TARGET_RUNNER_TIME", str(runner_start + 20700)))
+
+          GRID_FILE = "ip_grid.txt"
+          TIME_FILE = "time.txt"
+
+          def atomic_write(path, content):
+              tmp = path + ".tmp"
+              with open(tmp, "w", encoding="utf-8") as f:
+                  f.write(content)
+              os.replace(tmp, path)
+
+          def classify(n):
+              if n == 0x7F000001:
+                  return "LOOP"
+              if (n >> 24) == 10:
+                  return "10/8"
+              if (n >> 20) == 0xAC1:
+                  return "172/12"
+              if (n >> 16) == 0xC0A8:
+                  return "192/16"
+              if n in (0x01010101, 0x08080808, 0x08080404, 0x09090909):
+                  return "DNS"
+              return ""
+
+          def write_state(ip_int):
+              cur_ip = str(ipaddress.IPv4Address(ip_int % MAX_IP))
+              rows = []
+              for r in range(4):
+                  row_items = []
+                  for c in range(4):
+                      idx = r * 4 + c
+                      val = (ip_int + idx) % MAX_IP
+                      tag = classify(val)
+                      s = str(ipaddress.IPv4Address(val))
+                      row_items.append(f"{s:<15} {tag:<6}".rstrip())
+                  rows.append(" | ".join(row_items))
+              pct = (ip_int / MAX_IP) * 100.0
+              header = f"IPv4 4x4 | {cur_ip} ({ip_int}/{MAX_IP}, {pct:.6f}%)"
+              atomic_write(GRID_FILE, header + "\n" + "\n".join(rows) + "\n")
+              atomic_write(TIME_FILE, cur_ip + "\n")
+
+          cur = start_ip_int
+          write_state(cur)
+
+          interval = 1.0 / FPS
+          next_tick = time.monotonic() + interval
+          last_commit_sync = time.time()
+
+          while time.time() < target_end:
+              now_m = time.monotonic()
+              if now_m < next_tick:
+                  time.sleep(min(0.05, next_tick - now_m))
+                  continue
+              cur = (cur + STEP) % MAX_IP
+              write_state(cur)
+              next_tick += interval
+
+              # На случай аварийного падения ранера держим time.txt свежим
+              if time.time() - last_commit_sync >= 30:
+                  last_commit_sync = time.time()
           EOF
 
       - name: Start Stream Relay
@@ -127,68 +209,59 @@ jobs:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           YOUTUBE_CHANNEL_ID: ${{ secrets.YOUTUBE_CHANNEL_ID }}
         run: |
-          OFFSET=$(cat time.txt)
-
           echo "Subscribers: -- / 100" > subs.txt
           touch alert.txt
 
-          python update_subs.py &
-
           START_RUNNER_TIME=$(date +%s)
           TARGET_RUNNER_TIME=$((START_RUNNER_TIME + 20700)) # 5ч 45мин
+          export START_RUNNER_TIME TARGET_RUNNER_TIME
 
-          CURRENT_OFFSET=$OFFSET
+          python update_subs.py &
+          SUBS_PID=$!
 
-          # Цикл удержания стрима внутри ранера при обрывах связи
+          python ipv4_ticker.py &
+          TICKER_PID=$!
+
+          trap 'kill $SUBS_PID $TICKER_PID 2>/dev/null || true' EXIT
+
           while [ $(date +%s) -lt $TARGET_RUNNER_TIME ]; do
             NOW=$(date +%s)
             LEFT_SEC=$((TARGET_RUNNER_TIME - NOW))
-            
             if [ $LEFT_SEC -le 15 ]; then
               break
             fi
 
-            echo "Запуск FFmpeg. Осталось: $LEFT_SEC сек. OFFSET: $CURRENT_OFFSET"
-
-            REMAINING_OFFSET=$((10000000 - CURRENT_OFFSET))
+            CUR_IP_LOG=$(cat time.txt 2>/dev/null || echo "0.0.0.0")
+            echo "Запуск FFmpeg (480p 12fps IPv4 4x4). Осталось: $LEFT_SEC сек. Текущий IP: $CUR_IP_LOG"
 
             EXIT_CODE=0
             timeout $LEFT_SEC ffmpeg -loglevel info -stats_period 5 \
-              -re -f lavfi -i color=c=black:s=1280x720:r=30 \
+              -re -f lavfi -i color=c=black:s=854x480:r=12 \
               -stream_loop -1 -i track.mp3 \
-              -filter_complex "[0:v]fps=fps=30,setpts=PTS-STARTPTS,drawtext=fontfile='${FONT_FILE}':text='%{eif\:n/30+${CURRENT_OFFSET}\:d}':fontcolor=white:fontsize=100:x=(w-text_w)/2:y=(h-text_h)/2,drawtext=fontfile='${FONT_FILE}':text='@uttunbalacu9':fontcolor=white@0.3:fontsize=28:x=30:y=30,drawtext=fontfile='${FONT_FILE}':textfile='subs.txt':reload=1:fontcolor=white@0.5:fontsize=22:x=30:y=70,drawtext=fontfile='${FONT_FILE}':textfile='alert.txt':reload=1:fontcolor=white:fontsize=32:x=(w-text_w)/2:y=h-80:box=1:boxcolor=black@0.6:boxborderw=10[v];[1:a]asetpts=N/SR/TB,volume=0.35[a]" \
+              -filter_complex "[0:v]fps=fps=12,setpts=PTS-STARTPTS,drawtext=fontfile='${FONT_FILE}':textfile='ip_grid.txt':reload=1:fontcolor=white:fontsize=15:x=18:y=110:line_spacing=18:box=1:boxcolor=black@0.55:boxborderw=8,drawtext=fontfile='${FONT_FILE}':text='@uttunbalacu9':fontcolor=white@0.35:fontsize=18:x=18:y=16,drawtext=fontfile='${FONT_FILE}':textfile='subs.txt':reload=1:fontcolor=white@0.65:fontsize=16:x=18:y=42,drawtext=fontfile='${FONT_FILE}':textfile='alert.txt':reload=1:fontcolor=white:fontsize=20:x=(w-text_w)/2:y=h-56:box=1:boxcolor=black@0.65:boxborderw=6[v];[1:a]asetpts=N/SR/TB,volume=0.35[a]" \
               -map "[v]" -map "[a]" \
-              -c:v libx264 -preset ultrafast -fps_mode cfr -b:v 2500k -maxrate 2500k -bufsize 2500k -pix_fmt yuv420p -g 60 \
-              -c:a aac -b:a 128k -ar 44100 \
+              -c:v libx264 -preset ultrafast -fps_mode cfr -b:v 1100k -maxrate 1200k -bufsize 2400k -pix_fmt yuv420p -g 24 \
+              -c:a aac -b:a 64k -ar 44100 \
               -f flv -flvflags no_duration_filesize \
-              "rtmp://a.rtmp.youtube.com/live2/$STREAM_KEY tcp_nodelay=1 rw_timeout=10000000 reconnect=1 reconnect_streamed=1 reconnect_delay_max=5" || EXIT_CODE=$?
-              
-              
-              
-            # Если 5ч 45м истекли (timeout сработал с кодом 124) — выходим из цикла
+              "rtmp://a.rtmp.youtube.com/live2/$STREAM_KEY" >> ffmpeg_debug.log 2>&1 || EXIT_CODE=$?
+
             if [ "$EXIT_CODE" -eq 124 ]; then
               echo "5ч 45мин отработали штатно! Завершаем ранер."
               break
             fi
 
-            # Обновление оффсета без математических наложений
-            NOW_TIME=$(date +%s)
-            ELAPSED_RUNNER=$((NOW_TIME - START_RUNNER_TIME))
-            CURRENT_OFFSET=$((OFFSET + ELAPSED_RUNNER))
-
-            echo "Восстановление потока... Текущий точный оффсет: $CURRENT_OFFSET"
+            echo "Обрыв потока (код $EXIT_CODE), реконнект через 3 сек..."
             sleep 3
           done
-          
 
-          # Идеальное ровное прибавление по завершении полного ранера (20700 сек)
-          NEW_OFFSET=$((OFFSET + 20700))
-          echo "$NEW_OFFSET" > time.txt
+          FINAL_IP=$(tr -d '[:space:]' < time.txt 2>/dev/null || echo "$START_IP_STR")
+          echo "$FINAL_IP" > time.txt
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          git pull --rebase origin main || true
           git add time.txt
-          git commit -m "Update counter offset to $NEW_OFFSET [skip ci]" || true
+          git commit -m "Update IPv4 state to $FINAL_IP [skip ci]" || true
           git push origin main || true
 
           curl -X POST \
@@ -196,9 +269,6 @@ jobs:
             -H "Accept: application/vnd.github.v3+json" \
             https://api.github.com/repos/${{ github.repository }}/dispatches \
             -d '{"event_type":"next_stream"}'
-            
-            
-            
 
       - name: Upload Debug Log
         if: always()
@@ -206,4 +276,3 @@ jobs:
         with:
           name: ffmpeg-log
           path: ffmpeg_debug.log
-          
