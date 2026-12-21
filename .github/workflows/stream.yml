@@ -15,10 +15,12 @@ permissions:
 jobs:
   stream:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 375
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -39,14 +41,18 @@ jobs:
           echo "FONT_FILE=$FONT_FILE" >> $GITHUB_ENV
 
       - name: Setup Start IP
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
         run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${GH_PAT}@github.com/${{ github.repository }}.git"
+
           if [ ! -f "time.txt" ]; then
             echo "0" > time.txt
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
             git add time.txt
-            git commit -m "Initialize IPv4 counter state [skip ci]" || true
-            git push || true
+            git commit -m "Initialize IPv4 counter state [skip ci]"
+            git push origin main
           fi
 
           python3 - << 'EOF' > /tmp/ip_env.sh
@@ -64,7 +70,7 @@ jobs:
           source /tmp/ip_env.sh
           echo "START_IP_INT=$START_IP_INT" >> $GITHUB_ENV
           echo "START_IP_STR=$START_IP_STR" >> $GITHUB_ENV
-          echo "$START_IP_INT" > time.txt
+          printf "%s\n" "$START_IP_INT" > time.txt
 
       - name: Create Python IPv4 Ticker Script
         run: |
@@ -115,6 +121,7 @@ jobs:
 
           interval = 1.0 / TICK_HZ
           next_tick = time.monotonic() + interval
+          last_log = time.monotonic()
 
           while time.time() < target_end:
               now_m = time.monotonic()
@@ -122,20 +129,21 @@ jobs:
                   time.sleep(min(0.02, next_tick - now_m))
                   continue
 
-              steps = 1
-              while next_tick + interval <= now_m and steps < 8:
-                  next_tick += interval
-                  steps += 1
-              next_tick += interval
-
-              cur_ip = (cur_ip + STEP_PER_TICK * steps) % MAX_IP
+              next_tick = max(next_tick + interval, now_m)
+              cur_ip = (cur_ip + STEP_PER_TICK) % MAX_IP
               write_state(cur_ip)
+
+              if now_m - last_log >= 60:
+                  last_log = now_m
+                  with open("ffmpeg_debug.log", "a", encoding="utf-8") as lf:
+                      lf.write(f"[TICKER] ts={int(time.time())} ip_num={cur_ip} ip={ipaddress.IPv4Address(cur_ip)}\n")
           EOF
 
       - name: Start Stream Relay
         env:
           STREAM_KEY: ${{ secrets.YOUTUBE_STREAM_KEY }}
           GH_PAT: ${{ secrets.GH_PAT }}
+          TZ: UTC
         run: |
           : > ffmpeg_debug.log
           START_RUNNER_TIME=$(date +%s)
@@ -145,13 +153,90 @@ jobs:
           for i in $(seq 0 15); do
             printf "0.0.0.0" > "/tmp/cell_${i}.txt"
           done
+          date -u "+%d.%m %H:%M UTC" > /tmp/utc_clock.txt
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${GH_PAT}@github.com/${{ github.repository }}.git"
+
+          sync_time_txt() {
+            local reason="$1"
+            (
+              flock -w 30 9 || { echo "[SYNC] lock timeout ($reason)"; exit 0; }
+              [ -f time.txt ] || exit 0
+              cp time.txt /tmp/time_checkpoint.txt
+
+              git fetch origin main --quiet || return 1
+              git rebase --abort >/dev/null 2>&1 || true
+              git reset --hard origin/main --quiet || return 1
+              cp /tmp/time_checkpoint.txt time.txt
+
+              if git diff --quiet -- time.txt; then
+                echo "[SYNC] no changes ($reason)"
+                return 0
+              fi
+
+              local val
+              val=$(tr -d '[:space:]' < time.txt)
+              git add time.txt
+              git commit -m "Checkpoint IPv4 $val ($reason) [skip ci]" --quiet
+
+              for attempt in 1 2 3; do
+                if git push origin main --quiet; then
+                  echo "[SYNC] pushed $val ($reason, try $attempt)"
+                  return 0
+                fi
+                echo "[SYNC] push failed ($reason, try $attempt), rebasing..."
+                git fetch origin main --quiet || true
+                git rebase origin/main --quiet || {
+                  git rebase --abort >/dev/null 2>&1 || true
+                  git reset --hard origin/main --quiet || true
+                  cp /tmp/time_checkpoint.txt time.txt
+                  git add time.txt
+                  git commit --amend -m "Checkpoint IPv4 $val ($reason) [skip ci]" --quiet || true
+                }
+                sleep 2
+              done
+              return 1
+            ) 9>/tmp/time_sync.lock
+          }
 
           python3 ipv4_ticker.py &
           TICKER_PID=$!
+
+          STOP_LOOP=0
+          FFMPEG_PID=""
+
+          (
+            while [ "$STOP_LOOP" -eq 0 ]; do
+              sleep 180 &
+              wait $! || true
+              [ "$STOP_LOOP" -eq 0 ] && sync_time_txt "3m" || true
+            done
+          ) &
+          SYNC_PID=$!
+
+          (
+            while [ "$STOP_LOOP" -eq 0 ]; do
+              tmp="/tmp/utc_clock.txt.tmp"
+              date -u "+%d.%m %H:%M UTC" > "$tmp"
+              mv -f "$tmp" /tmp/utc_clock.txt
+              sleep 1
+            done
+          ) &
+          CLOCK_PID=$!
+
           cleanup() {
-            kill "$TICKER_PID" 2>/dev/null || true
+            STOP_LOOP=1
+            if [ -n "$FFMPEG_PID" ] && kill -0 "$FFMPEG_PID" 2>/dev/null; then
+              kill -TERM "$FFMPEG_PID" 2>/dev/null || true
+              wait "$FFMPEG_PID" 2>/dev/null || true
+            fi
+            kill "$TICKER_PID" "$SYNC_PID" "$CLOCK_PID" 2>/dev/null || true
+            wait "$TICKER_PID" "$SYNC_PID" "$CLOCK_PID" 2>/dev/null || true
+            sync_time_txt "relay-exit" || true
           }
-          trap cleanup EXIT
+          trap cleanup EXIT INT TERM
 
           USE_TRACK=0
           AUDIO_FILE="Mini Vandals - Spooked.mp3"
@@ -187,6 +272,10 @@ jobs:
                       f"fontcolor=white:fontsize=24:x={x_expr}:y={y_expr}"
                   )
                   idx += 1
+          parts.append(
+              f"drawtext=fontfile='{font}':textfile='/tmp/utc_clock.txt':reload=1:"
+              f"fontcolor=white@0.45:fontsize=18:x=w-tw-16:y=12"
+          )
           with open("/tmp/vf.txt", "w", encoding="utf-8", newline="\n") as f:
               f.write(",".join(parts))
           PYEOF
@@ -220,9 +309,14 @@ jobs:
               -c:a aac -b:a 128k -ar 44100 \
               -f flv -flvflags no_duration_filesize \
               "rtmp://a.rtmp.youtube.com/live2/$STREAM_KEY" \
-              2>&1 | tr '\r' '\n' | tee -a ffmpeg_debug.log
-            EXIT_CODE=${PIPESTATUS[0]}
+              2>&1 | tr '\r' '\n' | tee -a ffmpeg_debug.log &
+            FFMPEG_PID=$!
+            wait "$FFMPEG_PID"
+            EXIT_CODE=$?
+            FFMPEG_PID=""
             set -o pipefail 2>/dev/null || true
+
+            sync_time_txt "ffmpeg-exit-${EXIT_CODE}" || true
 
             if [ "$EXIT_CODE" -eq 124 ]; then
               break
@@ -233,29 +327,64 @@ jobs:
             sleep 3
           done
 
-          cleanup
+      - name: Save Checkpoint (Always)
+        if: always()
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          if [ ! -f time.txt ] && [ ! -f /tmp/time_checkpoint.txt ]; then
+            echo "Нет time.txt для сохранения"
+            exit 0
+          fi
 
-          FINAL_NUM=$(python3 - << 'EOF'
-          import ipaddress
-          import os
-          MAX_IP = 1 << 32
-          raw = open("time.txt", "r", encoding="utf-8").read().strip() if os.path.exists("time.txt") else "0"
-          try:
-              n = int(raw) % MAX_IP if raw.isdigit() else int(ipaddress.IPv4Address(raw))
-          except Exception:
-              n = int(os.environ.get("START_IP_INT", "0")) % MAX_IP
-          print(n)
-          EOF
-          )
-          echo "$FINAL_NUM" > time.txt
+          if [ -f time.txt ]; then
+            cp time.txt /tmp/time_checkpoint.txt
+          fi
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git pull --rebase origin main || true
-          git add time.txt
-          git commit -m "Update IPv4 counter to $FINAL_NUM [skip ci]" || true
-          git push origin main || true
+          git remote set-url origin "https://x-access-token:${GH_PAT}@github.com/${{ github.repository }}.git"
 
+          (
+            flock -w 30 9 || { echo "Не дождался lock-файла"; exit 1; }
+            git fetch origin main
+            git rebase --abort >/dev/null 2>&1 || true
+            git reset --hard origin/main
+            cp /tmp/time_checkpoint.txt time.txt
+
+            if git diff --quiet -- time.txt; then
+              echo "time.txt уже актуален в origin/main"
+              exit 0
+            fi
+
+            VAL=$(tr -d '[:space:]' < time.txt)
+            git add time.txt
+            git commit -m "Final checkpoint IPv4 $VAL [skip ci]"
+
+            for attempt in 1 2 3; do
+              if git push origin main; then
+                echo "Успешно сохранено в main: $VAL"
+                exit 0
+              fi
+              echo "Попытка push #$attempt не прошла, делаю rebase..."
+              git fetch origin main
+              git rebase origin/main || {
+                git rebase --abort >/dev/null 2>&1 || true
+                git reset --hard origin/main
+                cp /tmp/time_checkpoint.txt time.txt
+                git add time.txt
+                git commit --amend -m "Final checkpoint IPv4 $VAL [skip ci]"
+              }
+              sleep 2
+            done
+            exit 1
+          ) 9>/tmp/time_sync.lock
+
+      - name: Trigger Next Stream
+        if: success()
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
           curl -sf -X POST \
             -H "Authorization: token $GH_PAT" \
             -H "Accept: application/vnd.github.v3+json" \
