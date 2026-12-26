@@ -1,3 +1,32 @@
+name: STATION 24/7 Live Stream Relay
+
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [next_station]
+
+concurrency:
+  group: live-stream-station
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  stream_station:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg coreutils
+
       - name: Start STATION Loop Relay
         env:
           STATION_KEY: ${{ secrets.SECRET_STATION }}
@@ -29,12 +58,12 @@
           }
           trap cleanup EXIT INT TERM
 
-          while [ "$(date +%s)" -lt "$TARGET_END" ]; do
+          while [ "$(date +\%s)" -lt "$TARGET_END" ]; do
             NOW=$(date +%s)
             LEFT_SEC=$((TARGET_END - NOW))
             [ "$LEFT_SEC" -le 15 ] && break
 
-            echo "[$(date -u +%H:%M:%S)] STATION старт | осталось: ${LEFT_SEC}с"
+            echo "[$(date -u +\%H:\%M:\%S)] STATION старт \vert{} осталось: ${LEFT_SEC}с"
 
             timeout "$LEFT_SEC" ffmpeg -loglevel error -nostats \
               -re -stream_loop -1 -i final_swan_max.mp4 \
@@ -52,7 +81,7 @@
                 LAST_PRINT=$CUR
                 UP=$((CUR - SEG_START))
                 REM=$((TARGET_END - CUR))
-                echo "[$(date -u +%H:%M:%S)] STATION OK | аптайм: ${UP}с | до рестарта: ${REM}с"
+                echo "[$(date -u +%H:%M:%S)] STATION OK | аптайм: ${UP}с \vert{} до рестарта: ${REM}с"
               fi
               sleep 1
             done
@@ -70,3 +99,20 @@
             tail -n 15 station_errors.log || true
             sleep 5
           done
+
+      - name: Trigger Next STATION Stream
+        if: success()
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          curl -sf -X POST \
+            -H "Authorization: token $GH_PAT" \
+            -H "Accept: application/vnd.github.v3+json" \
+            "https://api.github.com/repos/${{ github.repository }}/dispatches" \
+            -d '{"event_type":"next_station"}'
+
+      - name: Upload Debug Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name:
