@@ -38,8 +38,8 @@ jobs:
             exit 1
           fi
 
-          if [ ! -f "1000059036.mp4" ] || grep -q "version https://git-lfs.github.com" "1000059036.mp4" 2>/dev/null; then
-            echo "1000059036.mp4 отсутствует или является заглушкой Git LFS"
+          if [ ! -f "final_swan_max.mp4" ] || grep -q "version https://git-lfs.github.com" "final_swan_max.mp4" 2>/dev/null; then
+            echo "final_swan_max.mp4 отсутствует или является заглушкой Git LFS"
             exit 1
           fi
 
@@ -63,7 +63,7 @@ jobs:
 
             echo "STATION relay | осталось: ${LEFT_SEC}с"
 
-            timeout "$LEFT_SEC" ffmpeg -re -stream_loop -1 -i 1000059036.mp4 \
+            timeout "$LEFT_SEC" ffmpeg -re -stream_loop -1 -i final_swan_max.mp4 \
               -c copy \
               -f flv -flvflags no_duration_filesize \
               "rtmp://a.rtmp.youtube.com/live2/$STATION_KEY" \
