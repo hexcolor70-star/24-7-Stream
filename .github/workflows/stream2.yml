@@ -1,0 +1,97 @@
+name: STATION 24/7 Live Stream Relay
+
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [next_station]
+
+concurrency:
+  group: live-stream-station
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  stream_station:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg coreutils
+
+      - name: Start STATION Loop Relay
+        env:
+          STATION_KEY: ${{ secrets.SECRET_STATION }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          TZ: UTC
+        run: |
+          if [ -z "$STATION_KEY" ]; then
+            echo "SECRET_STATION пустой"
+            exit 1
+          fi
+
+          if [ ! -f "1000059036.mp4" ] || grep -q "version https://git-lfs.github.com" "1000059036.mp4" 2>/dev/null; then
+            echo "1000059036.mp4 отсутствует или является заглушкой Git LFS"
+            exit 1
+          fi
+
+          START_TIME=$(date +%s)
+          DURATION=20400
+          TARGET_END=$((START_TIME + DURATION))
+          FFMPEG_PID=""
+
+          cleanup() {
+            if [ -n "$FFMPEG_PID" ] && kill -0 "$FFMPEG_PID" 2>/dev/null; then
+              kill -TERM "$FFMPEG_PID" 2>/dev/null || true
+              wait "$FFMPEG_PID" 2>/dev/null || true
+            fi
+          }
+          trap cleanup EXIT INT TERM
+
+          while [ "$(date +%s)" -lt "$TARGET_END" ]; do
+            NOW=$(date +%s)
+            LEFT_SEC=$((TARGET_END - NOW))
+            [ "$LEFT_SEC" -le 15 ] && break
+
+            echo "STATION relay | осталось: ${LEFT_SEC}с"
+
+            timeout "$LEFT_SEC" ffmpeg -re -stream_loop -1 -i 1000059036.mp4 \
+              -c copy \
+              -f flv -flvflags no_duration_filesize \
+              "rtmp://a.rtmp.youtube.com/live2/$STATION_KEY" \
+              2>&1 | tr '\r' '\n' | tee -a station_debug.log &
+            FFMPEG_PID=$!
+            wait "$FFMPEG_PID"
+            CODE=$?
+            FFMPEG_PID=""
+
+            [ "$CODE" -eq 124 ] && break
+            echo "Обрыв потока STATION (код $CODE), перезапуск через 3с..."
+            sleep 3
+          done
+
+      - name: Trigger Next STATION Stream
+        if: success()
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          curl -sf -X POST \
+            -H "Authorization: token $GH_PAT" \
+            -H "Accept: application/vnd.github.v3+json" \
+            "https://api.github.com/repos/${{ github.repository }}/dispatches" \
+            -d '{"event_type":"next_station"}'
+
+      - name: Upload Debug Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-log-station
+          path: station_debug.log
