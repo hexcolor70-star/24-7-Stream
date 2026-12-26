@@ -58,16 +58,20 @@ jobs:
           }
           trap cleanup EXIT INT TERM
 
-          while [ "$(date +\%s)" -lt "$TARGET_END" ]; do
+          while [ "$(date +%s)" -lt "$TARGET_END" ]; do
             NOW=$(date +%s)
             LEFT_SEC=$((TARGET_END - NOW))
             [ "$LEFT_SEC" -le 15 ] && break
 
-            echo "[$(date -u +\%H:\%M:\%S)] STATION старт \vert{} осталось: ${LEFT_SEC}с"
+            echo "[$(date -u +%H:%M:%S)] STATION старт (720p30 ultrafast) | осталось: ${LEFT_SEC}с"
 
             timeout "$LEFT_SEC" ffmpeg -loglevel error -nostats \
               -re -stream_loop -1 -i final_swan_max.mp4 \
-              -c copy \
+              -vf "fps=30,scale=1280:720:flags=neighbor,format=yuv420p" \
+              -c:v libx264 -preset ultrafast -tune zerolatency \
+              -b:v 1800k -maxrate 1800k -bufsize 3600k \
+              -g 60 -keyint_min 60 -sc_threshold 0 \
+              -c:a aac -b:a 128k -ar 44100 \
               -f flv -flvflags no_duration_filesize \
               "rtmp://a.rtmp.youtube.com/live2/$STATION_KEY" \
               2>> station_errors.log &
@@ -81,7 +85,7 @@ jobs:
                 LAST_PRINT=$CUR
                 UP=$((CUR - SEG_START))
                 REM=$((TARGET_END - CUR))
-                echo "[$(date -u +%H:%M:%S)] STATION OK | аптайм: ${UP}с \vert{} до рестарта: ${REM}с"
+                echo "[$(date -u +%H:%M:%S)] STATION OK | аптайм: ${UP}с | до рестарта: ${REM}с"
               fi
               sleep 1
             done
@@ -115,4 +119,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name:
+          name: ffmpeg-log-station
+          path: station_errors.log
