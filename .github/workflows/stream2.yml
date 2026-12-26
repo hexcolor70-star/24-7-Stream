@@ -1,52 +1,20 @@
-name: STATION 24/7 Live Stream Relay
-
-on:
-  workflow_dispatch:
-  repository_dispatch:
-    types: [next_station]
-
-concurrency:
-  group: live-stream-station
-  cancel-in-progress: true
-
-permissions:
-  contents: write
-
-jobs:
-  stream_station:
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Install FFmpeg
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg coreutils
-
       - name: Start STATION Loop Relay
         env:
           STATION_KEY: ${{ secrets.SECRET_STATION }}
           GH_PAT: ${{ secrets.GH_PAT }}
           TZ: UTC
         run: |
-          : > station_debug.log
+          : > station_errors.log
 
           if [ -z "$STATION_KEY" ]; then
-            echo "ERROR: SECRET_STATION пустой" | tee -a station_debug.log
+            echo "ERROR: SECRET_STATION пустой" | tee -a station_errors.log
             exit 1
           fi
 
           if [ ! -f "final_swan_max.mp4" ] || grep -q "version https://git-lfs.github.com" "final_swan_max.mp4" 2>/dev/null; then
-            echo "ERROR: final_swan_max.mp4 отсутствует или является заглушкой Git LFS" | tee -a station_debug.log
+            echo "ERROR: final_swan_max.mp4 отсутствует или является заглушкой Git LFS" | tee -a station_errors.log
             exit 1
           fi
-
-          echo "=== ffprobe check ===" >> station_debug.log
-          ffprobe -v error -show_format -show_streams final_swan_max.mp4 >> station_debug.log 2>&1 || true
 
           START_TIME=$(date +%s)
           DURATION=20400
@@ -66,24 +34,25 @@ jobs:
             LEFT_SEC=$((TARGET_END - NOW))
             [ "$LEFT_SEC" -le 15 ] && break
 
-            echo "[$(date -u +%H:%M:%S)] STATION relay | осталось: ${LEFT_SEC}с"
+            echo "[$(date -u +%H:%M:%S)] STATION старт | осталось: ${LEFT_SEC}с"
 
-            timeout "$LEFT_SEC" ffmpeg -loglevel warning -stats -stats_period 5 \
+            timeout "$LEFT_SEC" ffmpeg -loglevel error -nostats \
               -re -stream_loop -1 -i final_swan_max.mp4 \
               -c copy \
               -f flv -flvflags no_duration_filesize \
               "rtmp://a.rtmp.youtube.com/live2/$STATION_KEY" \
-              >> station_debug.log 2>&1 &
+              2>> station_errors.log &
             FFMPEG_PID=$!
 
-            # Печатаем краткий статус в консоль раз в 5 секунд, пока жив ffmpeg
+            SEG_START=$(date +%s)
             LAST_PRINT=0
             while kill -0 "$FFMPEG_PID" 2>/dev/null; do
-              NOW_LOOP=$(date +%s)
-              if [ $((NOW_LOOP - LAST_PRINT)) -ge 5 ]; then
-                LAST_PRINT=$NOW_LOOP
-                LINE=$(grep -E "frame=|time=|bitrate=|Error|error|Failed" station_debug.log | tail -n 1 || true)
-                [ -n "$LINE" ] && echo "[5s] $LINE"
+              CUR=$(date +%s)
+              if [ $((CUR - LAST_PRINT)) -ge 5 ]; then
+                LAST_PRINT=$CUR
+                UP=$((CUR - SEG_START))
+                REM=$((TARGET_END - CUR))
+                echo "[$(date -u +%H:%M:%S)] STATION OK | аптайм: ${UP}с | до рестарта: ${REM}с"
               fi
               sleep 1
             done
@@ -93,29 +62,11 @@ jobs:
             FFMPEG_PID=""
 
             if [ "$CODE" -eq 124 ]; then
-              echo "Окно времени завершено (код 124)"
+              echo "Окно 5ч 40м завершено"
               break
             fi
 
-            echo "Обрыв потока STATION (код $CODE). Последние строки лога:"
-            tail -n 25 station_debug.log || true
+            echo "Обрыв потока STATION (код $CODE). Ошибки:"
+            tail -n 15 station_errors.log || true
             sleep 5
           done
-
-      - name: Trigger Next STATION Stream
-        if: success()
-        env:
-          GH_PAT: ${{ secrets.GH_PAT }}
-        run: |
-          curl -sf -X POST \
-            -H "Authorization: token $GH_PAT" \
-            -H "Accept: application/vnd.github.v3+json" \
-            "https://api.github.com/repos/${{ github.repository }}/dispatches" \
-            -d '{"event_type":"next_station"}'
-
-      - name: Upload Debug Log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ffmpeg-log-station
-          path: station_debug.log
